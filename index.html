@@ -186,6 +186,8 @@
   .meter > div { height: 100%; background: var(--accent); border-radius: 8px; }
 
   .note { font-size: 12px; color: var(--text-secondary); }
+  footer a { color: var(--accent); font-weight: 600; text-decoration: none; }
+  footer a:hover { text-decoration: underline; }
   footer { max-width: 1320px; margin: 0 auto; padding: 0 24px 30px; font-size: 12px; color: var(--text-secondary); }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   table.data { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -239,7 +241,7 @@
 <header class="top">
   <div>
     <h1>AI Agent Cost Simulator</h1>
-    <p>Estimate Cost Per Transaction (CPT) for a small agent system, then see what routing, compression and caching save. Sample prices only.</p>
+    <p>Estimate Cost Per Transaction (CPT) for a small agent system, then see what routing, compression and caching save. Indicative prices, updated Dec 2026.</p>
   </div>
   <div class="top-controls">
     <label class="sr-only" for="currency">Currency</label>
@@ -284,10 +286,23 @@
         <select id="pattern"></select>
         <span class="hint" id="patternHint"></span>
       </label>
+      <details id="patternAssumptions">
+        <summary>Pattern assumptions (editable)</summary>
+        <p class="note" style="margin-top:0">Defaults are rules of thumb, not measurements. Change them to match how your agent behaves.</p>
+        <div class="grid2">
+          <label class="field"><span>ReAct: extra LLM calls per tool invocation</span><input type="number" id="reactPerTool" step="0.5"></label>
+          <label class="field"><span>Reflection: extra full reasoning loops</span><input type="number" id="reflectLoops" step="1"></label>
+          <label class="field"><span>Plan-and-execute: planning calls up front</span><input type="number" id="planCalls" step="1"></label>
+          <label class="field"><span>RAG: extra retrievals (vector reads)</span><input type="number" id="ragReads" step="1"></label>
+          <label class="field"><span>RAG: added input tokens per call</span><input type="number" id="ragExtraTokens" step="100"></label>
+        </div>
+        <button type="button" class="icon-btn" id="resetPatterns">Reset pattern assumptions</button>
+      </details>
       <div class="grid2">
         <label class="field"><span>Frontier model</span><select id="frontierModel"></select><span class="hint" id="frontierPrice"></span></label>
         <label class="field"><span>Cheap / worker model</span><select id="cheapModel"></select><span class="hint" id="cheapPrice"></span></label>
       </div>
+      <p class="note" id="priceNote" style="margin:-4px 0 8px"><b>Indicative prices, updated Dec 2026 — edit to match your provider.</b> Standard per-token API rates; edit <code>PRICING</code> in <code>index.html</code> to change them.</p>
 
       <details id="advanced">
         <summary>Advanced: override token and step defaults</summary>
@@ -431,9 +446,9 @@
     <div class="panel" style="margin-top:16px">
       <h2>ROI: agent vs human</h2>
       <div class="grid3">
-        <label class="field"><span>Human cost per task <span class="hint cur"></span></span><input type="number" id="humanCost" step="0.5" value="5"></label>
+        <label class="field"><span>Human cost per task <span class="hint" id="humanCur"></span></span><input type="number" id="humanCost" step="0.5" placeholder="£5"></label>
         <label class="field"><span>Tasks the agent fully handles (%)</span><input type="number" id="automationRate" step="5" value="80"></label>
-        <label class="field"><span>One-off build cost <span class="hint cur"></span></span><input type="number" id="buildCost" step="1000" value="20000"></label>
+        <label class="field"><span>One-off build cost <span class="hint" id="buildCur"></span></span><input type="number" id="buildCost" step="1000" value="20000"></label>
       </div>
       <div class="roi-grid" id="roiGrid"></div>
       <p class="note" id="roiNote"></p>
@@ -504,35 +519,52 @@
 </main>
 
 <footer>
-  Estimates only, not financial advice. All prices and defaults are synthetic samples; check your provider's current price list before you budget.
+  <p style="margin:0 0 6px">Built by <a href="https://www.linkedin.com/in/REPLACE-WITH-LINKEDIN-HANDLE" target="_blank" rel="noopener noreferrer"><!-- TODO: replace with Vijeta's LinkedIn profile URL -->Vijeta Kavthekar</a></p>
+  Estimates only, not financial advice. Model prices are indicative (updated Dec 2026) and every other default is an assumption; check your provider's current price list before you budget.
   Runs entirely in your browser, with no network calls. Shared links carry the scenario in the URL after #, which browsers don't send to the server.
 </footer>
 
 <script>
 /* =====================================================================
    PRICING — the only place prices live. Edit freely.
-   - Prices are USD per 1,000,000 tokens (input / output).
+   INDICATIVE PRICES, UPDATED DEC 2026 — edit to match your provider.
+   - Prices are USD per 1,000,000 tokens (input / output), standard tier,
+     taken from each provider's public price page in December 2026:
+       Anthropic  platform.claude.com/docs/en/about-claude/pricing
+       OpenAI     developers.openai.com/api/docs/models/<model>
+       Google     aistudio.google.com/docs/pricing
+   - Some providers charge more for very long prompts (for example Claude
+     Haiku 5.5 above 100K input tokens, Gemini Pro above 200K). The prices
+     below are the short-prompt rates.
    - The cache discount slider in the UI decides how much cheaper a cached
      static token is.
    - latency: firstTokenSec = time to first token; tokensPerSec = output speed.
-     Used only for the relative-latency guardrail.
+     ROUGH ASSUMPTIONS by tier, not measurements. Used only for the
+     relative-latency guardrail.
    - tier: "small" | "mid" | "frontier". Used by the accuracy-risk flag and
      the Architecture Advisor.
-   - fx.GBP: USD -> GBP display rate (sample).
-   All values below are SYNTHETIC SAMPLES, not any vendor's real prices.
+   - fx.GBP: USD -> GBP display rate (approximate).
    ===================================================================== */
 const PRICING = {
   "currency": "USD",
   "unit": "per_1M_tokens",
+  "updated": "Dec 2026",
   "fx": { "USD": 1, "GBP": 0.79 },
   "models": {
-    "frontier-xl": { "label": "Frontier XL (sample)",   "tier": "frontier", "input": 15.00, "output": 75.00, "latency": { "firstTokenSec": 1.6, "tokensPerSec": 45 } },
-    "frontier":    { "label": "Frontier (sample)",      "tier": "frontier", "input": 5.00,  "output": 25.00, "latency": { "firstTokenSec": 1.1, "tokensPerSec": 65 } },
-    "balanced":    { "label": "Balanced mid (sample)",  "tier": "mid",      "input": 3.00,  "output": 15.00, "latency": { "firstTokenSec": 0.8, "tokensPerSec": 85 } },
-    "economy":     { "label": "Economy small (sample)", "tier": "small",    "input": 0.80,  "output": 4.00,  "latency": { "firstTokenSec": 0.4, "tokensPerSec": 140 } },
-    "nano":        { "label": "Nano (sample)",          "tier": "small",    "input": 0.15,  "output": 0.60,  "latency": { "firstTokenSec": 0.3, "tokensPerSec": 180 } }
+    // Frontier tier
+    "claude-opus-5-5":   { "label": "Claude Opus 5.5", "provider": "Anthropic",    "tier": "frontier", "input": 4.00, "output": 20.00, "latency": { "firstTokenSec": 1.2, "tokensPerSec": 60 } },
+    "gpt-6-3-astra":     { "label": "GPT-6.3 Astra", "provider": "OpenAI",         "tier": "frontier", "input": 8.00, "output": 40.00, "latency": { "firstTokenSec": 1.4, "tokensPerSec": 55 } },
+    "gemini-4-carbon":   { "label": "Gemini 4 Carbon", "provider": "Google",       "tier": "frontier", "input": 4.00, "output": 20.00, "latency": { "firstTokenSec": 1.2, "tokensPerSec": 60 } },
+    // Mid tier
+    "claude-sonnet-5-5": { "label": "Claude Sonnet 5.5", "provider": "Anthropic",  "tier": "mid",      "input": 2.00, "output": 10.00, "latency": { "firstTokenSec": 0.8, "tokensPerSec": 90 } },
+    "gpt-6-2-sol":       { "label": "GPT-6.2 Sol", "provider": "OpenAI",           "tier": "mid",      "input": 2.00, "output": 10.00, "latency": { "firstTokenSec": 0.8, "tokensPerSec": 90 } },
+    "gemini-4-hydrogen": { "label": "Gemini 4 Hydrogen", "provider": "Google",     "tier": "mid",      "input": 1.50, "output": 7.50,  "latency": { "firstTokenSec": 0.7, "tokensPerSec": 100 } },
+    // Cheap tier
+    "claude-haiku-5-5":  { "label": "Claude Haiku 5.5", "provider": "Anthropic",   "tier": "small",    "input": 0.10, "output": 0.50,  "latency": { "firstTokenSec": 0.4, "tokensPerSec": 150 } },
+    "gpt-6-luna":        { "label": "GPT-6 Luna", "provider": "OpenAI",            "tier": "small",    "input": 0.10, "output": 0.50,  "latency": { "firstTokenSec": 0.4, "tokensPerSec": 150 } },
+    "gemini-3-5-flash-lite": { "label": "Gemini 3.5 Flash-Lite", "provider": "Google", "tier": "small", "input": 0.30, "output": 2.50, "latency": { "firstTokenSec": 0.4, "tokensPerSec": 160 } }
   },
-  "defaults": { "frontierModel": "frontier", "cheapModel": "economy" }
+  "defaults": { "frontierModel": "claude-opus-5-5", "cheapModel": "claude-haiku-5-5" }
 };
 
 /* Use-case presets: business choice -> technical defaults (all synthetic). */
@@ -560,17 +592,20 @@ const USE_CASES = {
   }
 };
 
-/* Reasoning patterns: how the agent loop is shaped. ReAct is the plain loop. */
+/* Reasoning patterns. Each adds calls or context on top of the base loop
+   (one LLM call per reasoning step). The amounts are EDITABLE ASSUMPTIONS,
+   shown under the pattern selector; defaults are in PATTERN_DEFAULTS. */
 const PATTERNS = {
-  react:      { label: "ReAct (reason + act loop)",
-                hint: "Think, call a tool, read the result, repeat. The plain loop the use-case defaults describe." },
-  reflection: { label: "Reflection (draft, critique, revise)",
-                hint: "After the loop, the agent critiques and revises its answer: 2 extra calls per review round (2 rounds at 10+ steps), each re-reading the history." },
+  react:      { label: "ReAct (reason + act)",
+                hint: n => `+${n.reactPerTool} LLM call per tool invocation: after each tool runs, the agent makes a call to read the result.` },
+  reflection: { label: "Reflection",
+                hint: n => `+${n.reflectLoops} full reasoning loop${n.reflectLoops === 1 ? "" : "s"}: the agent runs its steps again to critique and revise, re-reading the history.` },
   plan:       { label: "Plan-and-execute",
-                hint: "A frontier planner writes the plan once. Executor steps see the plan plus compact results (about 60% of history kept), then a frontier call writes the final answer." },
-  rag:        { label: "RAG (retrieve, then answer)",
-                hint: "Retrieval does most of the work: about half the reasoning steps and tool calls, but 1.5× retrieved context and 2× vector DB reads." }
+                hint: n => `+${n.planCalls} planning call${n.planCalls === 1 ? "" : "s"} up front on the frontier model; the plan is then part of every step's input.` },
+  rag:        { label: "RAG",
+                hint: n => `+${n.ragReads} retrieval (vector DB read, no extra LLM call) plus ${num(n.ragExtraTokens)} added input tokens of retrieved context per call.` }
 };
+const PATTERN_DEFAULTS = { reactPerTool: 1, reflectLoops: 1, planCalls: 1, ragReads: 1, ragExtraTokens: 500 };
 
 /* Infra defaults (USD). Editable in the UI. */
 const INFRA_DEFAULTS = { vecCost: 0.40, sandboxCost: 0.0001, fixedMonthly: 150, perCallCost: 0.05 };
@@ -588,8 +623,11 @@ const LIMITS = {
   errorRate: [0, 50], maxRetries: [0, 5, true],
   modCost: [0, 100], piiCost: [0, 100], valCost: [0, 100],
   evalRate: [0, 100], evalCost: [0, 100], evalMonthly: [0, 1000000],
-  humanCost: [0, 100000], automationRate: [0, 100], buildCost: [0, 100000000]
+  humanCost: [0, 100000], automationRate: [0, 100], buildCost: [0, 100000000],
+  reactPerTool: [0, 5], reflectLoops: [0, 5, true], planCalls: [0, 5, true],
+  ragReads: [0, 50, true], ragExtraTokens: [0, 100000, true]
 };
+const OPTIONAL = ["humanCost"];                    // may be left blank
 const SLIDERS = ["routingPct", "retention", "cacheDiscount", "cacheHit"];
 const CHECKS = ["routingOn", "compressOn", "cacheOn", "retryOn", "modOn", "piiOn", "valOn", "evalOn"];
 const SELECTS = ["useCase", "pattern", "frontierModel", "cheapModel", "currency"];
@@ -620,46 +658,34 @@ function runLoop({ steps, staticTok, taskTok, outTok, toolTokPerStep, retention,
   return { calls, history };
 }
 
-/* The reasoning pattern reshapes the inputs before the loop is built.
-   RAG: fewer loops, more retrieved context and retrieval reads. */
+/* The reasoning pattern reshapes the inputs before the loop is built:
+   - ReAct: +reactPerTool LLM calls per tool invocation (extra loop steps).
+   - Reflection: +reflectLoops full passes over the steps (one longer loop,
+     so later passes re-read everything before them).
+   - Plan-and-execute: planning calls are added in buildCalls().
+   - RAG: +ragReads vector reads and +ragExtraTokens of context on every call. */
 function effective(p) {
-  if (p.pattern !== "rag") return p;
-  return { ...p, steps: Math.max(1, Math.ceil(p.steps * 0.5)), tools: Math.ceil(p.tools * 0.5),
-    ragTokens: p.ragTokens * 1.5, vecReads: p.vecReads * 2 };
+  if (p.pattern === "react") return { ...p, steps: p.steps + Math.round(p.reactPerTool * p.tools) };
+  if (p.pattern === "reflection") return { ...p, steps: p.steps * (1 + p.reflectLoops) };
+  if (p.pattern === "rag") return { ...p, ragTokens: p.ragTokens + p.ragExtraTokens, vecReads: p.vecReads + p.ragReads };
+  return p;
 }
-const reflectRounds = p => p.steps >= 10 ? 2 : 1;
-const planTokens = p => 100 + 60 * p.steps;
+const planTokens = p => 100 + 60 * p.steps;          // size of a written plan
 
 /* Builds the full call list for one transaction (p already passed through effective()). */
 function buildCalls(p, opt) {
   const r = opt.compress ? p.retention : 1;
   const staticTok = p.sysTokens + p.schemaTokens;
   const toolPerStep = p.steps > 0 ? (p.tools * p.toolTokens) / p.steps : 0;
-  const task = p.userTokens + p.ragTokens;
+  const planning = p.pattern === "plan" ? p.planCalls : 0;
+  const plan = planning ? planTokens(p) : 0;
 
   if (p.topology === "single") {
     const calls = [];
-    if (p.pattern === "plan") {
-      const plan = planTokens(p);
-      calls.push({ role: "planner", staticIn: staticTok, dynamicIn: task, out: plan });
-      const loop = runLoop({ steps: p.steps, staticTok, taskTok: task + plan, outTok: p.outTokens,
-        toolTokPerStep: toolPerStep, retention: r * 0.6, role: "agent" });
-      calls.push(...loop.calls);
-      calls.push({ role: "planner", staticIn: staticTok, dynamicIn: task + plan + loop.history, out: p.outTokens });
-      return calls;
-    }
-    const loop = runLoop({ steps: p.steps, staticTok, taskTok: task, outTok: p.outTokens,
-      toolTokPerStep: toolPerStep, retention: r, role: "agent" });
-    calls.push(...loop.calls);
-    if (p.pattern === "reflection") {
-      let h = loop.history;
-      for (let i = 0; i < reflectRounds(p); i++) {
-        calls.push({ role: "agent", staticIn: staticTok, dynamicIn: task + h, out: p.outTokens });       // critique
-        h = h * r + p.outTokens;
-        calls.push({ role: "agent", staticIn: staticTok, dynamicIn: task + h, out: p.outTokens * 1.5 }); // revise
-        h = h * r + p.outTokens * 1.5;
-      }
-    }
+    for (let i = 0; i < planning; i++)
+      calls.push({ role: "planner", staticIn: staticTok, dynamicIn: p.userTokens + p.ragTokens + (i ? plan : 0), out: plan });
+    calls.push(...runLoop({ steps: p.steps, staticTok, taskTok: p.userTokens + p.ragTokens + plan, outTok: p.outTokens,
+      toolTokPerStep: toolPerStep, retention: r, role: "agent" }).calls);
     return calls;
   }
 
@@ -671,16 +697,18 @@ function buildCalls(p, opt) {
        system prompt), only the tool schemas it needs, the delegation brief and a
        share of the retrieved context. Its history resets per sub-task.
      Orchestration overhead = the extra supervisor calls + briefs + summaries.
-     Plan-and-execute: the plan is longer and workers keep compact history.
-     Reflection: the supervisor critiques and revises the final answer. */
+     Plan-and-execute adds its planning calls to the supervisor, before delegation. */
   const D = Math.max(1, Math.ceil(p.steps / 3));
   const calls = [];
   const supStatic = p.sysTokens;                         // supervisor sees no tool schemas
-  const planOut = p.pattern === "plan" ? planTokens(p) : p.briefTokens * D * 0.5 + 150;
-  const workerR = p.pattern === "plan" ? r * 0.6 : r;
   let supHistory = 0;
-  calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens, out: planOut });
-  supHistory += planOut;
+  for (let i = 0; i < planning; i++) {
+    calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: plan });
+    supHistory += plan;
+  }
+  const delegateOut = p.briefTokens * D * 0.5 + 150;
+  calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: delegateOut });
+  supHistory += delegateOut;
   let remaining = p.steps;
   for (let d = 0; d < D; d++) {
     const s = Math.ceil(remaining / (D - d));
@@ -688,19 +716,11 @@ function buildCalls(p, opt) {
     const workerStatic = Math.round(p.sysTokens * 0.5 + p.schemaTokens);
     const workerTask = p.briefTokens + p.ragTokens / D;
     calls.push(...runLoop({ steps: s, staticTok: workerStatic, taskTok: workerTask,
-      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: workerR, role: "worker" }).calls);
+      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: r, role: "worker" }).calls);
     // supervisor reads the summary and decides what is next
     supHistory = supHistory * r + p.summaryTokens;
     calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: d === D - 1 ? p.outTokens : p.briefTokens });
-    supHistory += d === D - 1 ? p.outTokens : p.briefTokens;
-  }
-  if (p.pattern === "reflection") {
-    for (let i = 0; i < reflectRounds(p); i++) {
-      calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: p.outTokens });
-      supHistory = supHistory * r + p.outTokens;
-      calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: p.outTokens * 1.5 });
-      supHistory = supHistory * r + p.outTokens * 1.5;
-    }
+    supHistory += d === D - 1 ? 0 : p.briefTokens;
   }
   return calls;
 }
@@ -891,6 +911,7 @@ function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 /* ---------------------------------------------------------------------
    INPUT LIMITS
    --------------------------------------------------------------------- */
+function isBlankOptional(id, raw) { return OPTIONAL.includes(id) && String(raw).trim() === ""; }
 function clampValue(id, raw) {
   const [min, max, int] = LIMITS[id];
   let v = parseFloat(raw);
@@ -902,6 +923,7 @@ function clampValue(id, raw) {
 function enforceLimit(el) {
   const id = el.id, [min, max] = LIMITS[id];
   const raw = el.value, v = clampValue(id, raw);
+  if (isBlankOptional(id, raw)) return;
   const note = el.parentElement.querySelector(".clamp-note");
   if (note) note.remove();
   el.classList.remove("clamped");
@@ -923,7 +945,7 @@ function stateString() {
   const s = new URLSearchParams();
   SELECTS.forEach(id => s.set(id, $(id).value));
   s.set("topology", topology);
-  Object.keys(LIMITS).forEach(id => s.set(id, String(clampValue(id, $(id).value))));
+  Object.keys(LIMITS).forEach(id => { if (!isBlankOptional(id, $(id).value)) s.set(id, String(clampValue(id, $(id).value))); });
   SLIDERS.forEach(id => s.set(id, $(id).value));
   CHECKS.forEach(id => s.set(id, $(id).checked ? "1" : "0"));
   return s.toString();
@@ -938,7 +960,11 @@ function applyState(hash) {
   setSelect("useCase");
   applyUseCase($("useCase").value);
   SELECTS.filter(id => id !== "useCase").forEach(setSelect);
-  Object.keys(LIMITS).forEach(id => { const v = s.get(id); if (v !== null) $(id).value = clampValue(id, v); });
+  Object.keys(LIMITS).forEach(id => {
+    const v = s.get(id);
+    if (v !== null) $(id).value = clampValue(id, v);
+    else if (OPTIONAL.includes(id)) $(id).value = "";   // left blank in the shared scenario
+  });
   SLIDERS.forEach(id => { const v = s.get(id); if (v !== null && isFinite(parseFloat(v))) $(id).value = v; });
   CHECKS.forEach(id => { const v = s.get(id); if (v !== null) $(id).checked = v === "1"; });
   const t = s.get("topology");
@@ -964,7 +990,7 @@ function readParams() {
     frontierModel: $("frontierModel").value, cheapModel: $("cheapModel").value,
     routingPct: sl("routingPct"), retention: sl("retention"), cacheDiscount: sl("cacheDiscount"), cacheHit: sl("cacheHit") };
   CHECKS.forEach(id => p[id] = $(id).checked);
-  Object.keys(LIMITS).forEach(id => p[id] = n(id));
+  Object.keys(LIMITS).forEach(id => p[id] = isBlankOptional(id, $(id).value) ? null : n(id));
   ["errorRate", "evalRate", "automationRate"].forEach(id => p[id] /= 100);
   return p;
 }
@@ -1000,11 +1026,12 @@ function render() {
   $("retentionOut").textContent = pct(p.retention);
   $("cacheDiscountOut").textContent = pct(p.cacheDiscount);
   $("cacheHitOut").textContent = pct(p.cacheHit);
-  $("patternHint").textContent = PATTERNS[p.pattern].hint;
+  $("patternHint").textContent = PATTERNS[p.pattern].hint(p) + " Assumptions are editable below.";
   document.querySelectorAll(".cur").forEach(e => e.textContent = "(USD)");
+  $("humanCur").textContent = $("buildCur").textContent = `(${cur()})`;
   [["frontierModel", "frontierPrice"], ["cheapModel", "cheapPrice"]].forEach(([m, h]) => {
     const md = PRICING.models[p[m]];
-    $(h).textContent = `${money(md.input)} in / ${money(md.output)} out per 1M tokens`;
+    $(h).textContent = `${md.provider ? md.provider + " · " : ""}${money(md.input)} in / ${money(md.output)} out per 1M tokens`;
   });
 
   const mOpt = monthlyCost(opt, vol), mBase = monthlyCost(base, vol);
@@ -1107,22 +1134,32 @@ function renderLevers(p, sim) {
     tr("All active levers combined", combined, "total", "");
 }
 
+/* ROI inputs are entered in the display currency and converted to USD here. */
 function renderRoi(p, opt) {
   const vol = p.volume;
+  const stat = (k, v, sub, cls = "") => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${sub}</div></div>`;
+  if (p.humanCost === null) {
+    $("roiGrid").innerHTML = stat("Agent cost / task", money(opt.total), "enter a human cost to compare") +
+      stat("With agent / task", "–", "") + stat("Net saving / month", "–", "") + stat("Payback", "–", "");
+    $("roiNote").textContent = "Enter what a person costs per task (fully loaded) to see agent vs human cost, net saving and payback. Nothing is assumed until you do.";
+    return;
+  }
+  const rate = PRICING.fx[cur()];
+  const human = p.humanCost / rate, build = p.buildCost / rate;   // to USD
   const agentMonthly = monthlyCost(opt, vol);
-  const humanOnly = p.humanCost * vol;
-  const withAgent = agentMonthly + (1 - p.automationRate) * p.humanCost * vol;
+  const humanOnly = human * vol;
+  const handoff = (1 - p.automationRate) * human * vol;
+  const withAgent = agentMonthly + handoff;
   const net = humanOnly - withAgent;
-  const payback = net > 0 ? p.buildCost / net : Infinity;
-  const stat = (k, v, s, cls = "") => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
-  const perTask = vol > 0 ? withAgent / vol : opt.total + (1 - p.automationRate) * p.humanCost;
+  const payback = net > 0 ? build / net : Infinity;
+  const perTask = vol > 0 ? withAgent / vol : opt.total + (1 - p.automationRate) * human;
   $("roiGrid").innerHTML =
-    stat("Agent cost / task", money(opt.total), `vs human ${money(p.humanCost)}`) +
+    stat("Agent cost / task", money(opt.total), `vs human ${money(human)}`) +
     stat("With agent / task", money(perTask), `incl. ${pct(1 - p.automationRate)} handed to people`) +
     stat("Net saving / month", compactMoney(net), `${compactMoney(net * 12)} a year`, net >= 0 ? "good" : "bad") +
     stat("Payback", !isFinite(payback) ? "Never" : payback < 1 ? "< 1 month" : `${payback.toFixed(1)} months`,
-      p.buildCost > 0 ? `on ${compactMoney(p.buildCost)} build cost` : "no build cost entered", isFinite(payback) ? "" : "bad");
-  $("roiNote").textContent = `People-only: ${compactMoney(humanOnly)} a month. With the agent: ${compactMoney(agentMonthly)} of agent cost (every task goes to the agent first) plus ${compactMoney((1 - p.automationRate) * p.humanCost * vol)} for the tasks people still handle.` +
+      build > 0 ? `on ${compactMoney(build)} build cost` : "no build cost entered", isFinite(payback) ? "" : "bad");
+  $("roiNote").textContent = `People only: ${compactMoney(humanOnly)} a month. With the agent: ${compactMoney(agentMonthly)} of agent cost (every task goes to the agent first) plus ${compactMoney(handoff)} for the tasks people still handle.` +
     (net <= 0 ? " At these numbers the agent doesn't pay for itself." : "");
 }
 
@@ -1285,10 +1322,16 @@ function init() {
   Object.entries(PATTERNS).forEach(([k, v]) => $("pattern").add(new Option(v.label, k)));
   $("pattern").value = "react";
   ["frontierModel", "cheapModel"].forEach(id => {
-    Object.entries(PRICING.models).forEach(([k, m]) => $(id).add(new Option(m.label, k)));
+    const tiers = { frontier: "Frontier tier", mid: "Mid tier", small: "Cheap tier" };
+    Object.entries(tiers).forEach(([tier, name]) => {
+      const g = document.createElement("optgroup"); g.label = name;
+      Object.entries(PRICING.models).filter(([, m]) => m.tier === tier).forEach(([k, m]) => g.appendChild(new Option(m.label, k)));
+      if (g.children.length) $(id).appendChild(g);
+    });
     $(id).value = PRICING.defaults[id];
   });
   Object.entries(INFRA_DEFAULTS).forEach(([k, v]) => $(k).value = v);
+  Object.entries(PATTERN_DEFAULTS).forEach(([k, v]) => $(k).value = v);
   // limits live in LIMITS; mirror them onto the inputs so the browser shows them too
   Object.entries(LIMITS).forEach(([id, [min, max]]) => {
     const el = $(id);
@@ -1305,6 +1348,7 @@ function init() {
   document.querySelectorAll("[data-topo]").forEach(b => b.addEventListener("click", () => { touched = true; setTopology(b.dataset.topo); render(); }));
   document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => { if (el.id !== "copyFallback") { touched = true; render(); } }));
   $("copyLink").addEventListener("click", copyLink);
+  $("resetPatterns").addEventListener("click", () => { touched = true; Object.entries(PATTERN_DEFAULTS).forEach(([k, v]) => $(k).value = v); render(); });
   window.addEventListener("hashchange", () => { if (applyState(location.hash)) render(); });
 
   const root = document.documentElement;
