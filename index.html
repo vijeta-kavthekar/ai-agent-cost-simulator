@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Agent Cost Simulator</title>
+<meta name="description" content="Estimate the Cost Per Transaction (CPT) of a small AI agent system, and see how routing, compression and caching change it.">
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f6f6f4;
+    --surface-1: #ffffff;
+    --surface-2: #f0f0ee;
+    --border: #dddcd8;
+    --text-primary: #191919;
+    --text-secondary: #5f5f5f;
+    --accent: #257de0;
+    --good: #0a7d24;
+    --warn: #a66a00;
+    --bad: #c62828;
+    --series-1: #257de0; /* LLM input */
+    --series-2: #f47230; /* LLM input (cached) */
+    --series-3: #00b894; /* LLM output */
+    --series-4: #f2a600; /* Infra */
+    --grid: #e6e5e1;
+    --shadow: 0 1px 2px rgba(0,0,0,.05), 0 2px 10px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --bg: #111111;
+      --surface-1: #191919;
+      --surface-2: #222222;
+      --border: #333333;
+      --text-primary: #efefef;
+      --text-secondary: #a3a3a3;
+      --accent: #338ced;
+      --good: #3cc35a;
+      --warn: #e0a83a;
+      --bad: #ef6b6b;
+      --series-1: #338ced;
+      --series-2: #e76624;
+      --series-3: #00a888;
+      --series-4: #d28e05;
+      --grid: #2c2c2c;
+      --shadow: none;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #111111;
+    --surface-1: #191919;
+    --surface-2: #222222;
+    --border: #333333;
+    --text-primary: #efefef;
+    --text-secondary: #a3a3a3;
+    --accent: #338ced;
+    --good: #3cc35a;
+    --warn: #e0a83a;
+    --bad: #ef6b6b;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
+    --grid: #2c2c2c;
+    --shadow: none;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text-primary);
+  }
+  header.top {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 18px 24px; border-bottom: 1px solid var(--border); background: var(--surface-1);
+  }
+  header.top h1 { font-size: 20px; margin: 0; letter-spacing: -.01em; }
+  header.top p { margin: 2px 0 0; color: var(--text-secondary); font-size: 13px; }
+  .top-controls { display: flex; gap: 8px; align-items: center; }
+  main {
+    display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px;
+    padding: 20px 24px 40px; max-width: 1320px; margin: 0 auto;
+  }
+  @media (max-width: 880px) { main { grid-template-columns: 1fr; padding: 14px; } header.top { padding: 14px; } }
+
+  .panel {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
+    padding: 16px 18px; box-shadow: var(--shadow);
+  }
+  .panel + .panel { margin-top: 16px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); margin: 0 0 12px; font-weight: 600; }
+  .panel h2 .layer { color: var(--accent); margin-right: 6px; }
+
+  label.field { display: block; margin-bottom: 12px; }
+  label.field > span:not(.hint), .field-label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+  .hint { font-size: 12px; color: var(--text-secondary); font-weight: 400; }
+  input[type=number], select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface-2); color: var(--text-primary); font: inherit; font-size: 14px;
+  }
+  input[type=number]:focus, select:focus, button:focus-visible, summary:focus-visible, input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+  .seg { display: flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    flex: 1; border: 0; background: var(--surface-2); color: var(--text-primary); padding: 8px 6px;
+    font: inherit; font-size: 13px; cursor: pointer;
+  }
+  .seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+  .icon-btn, select.small {
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--text-primary);
+    border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; width: auto;
+  }
+
+  details { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 10px; }
+  details > summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--accent); list-style: none; }
+  details > summary::-webkit-details-marker { display: none; }
+  details > summary::before { content: "▸ "; }
+  details[open] > summary::before { content: "▾ "; }
+  details[open] > summary { margin-bottom: 10px; }
+
+  .lever { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .lever-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .lever-head strong { font-size: 14px; }
+  .lever-body { margin-top: 8px; }
+  .lever.off .lever-body { opacity: .45; pointer-events: none; }
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 100%; height: 100%; margin: 0; position: absolute; cursor: pointer; z-index: 1; }
+  .switch span { position: absolute; inset: 0; background: var(--border); border-radius: 22px; transition: background .15s; }
+  .switch span::after { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: transform .15s; }
+  .switch input:checked + span { background: var(--accent); }
+  .switch input:checked + span::after { transform: translateX(16px); }
+  .switch input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .range-row { display: flex; align-items: center; gap: 10px; }
+  .range-row output { min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; font-size: 13px; font-weight: 600; }
+
+  /* Results */
+  .hero { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .hero { grid-template-columns: 1fr; } }
+  .stat { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px; box-shadow: var(--shadow); }
+  .stat .k { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); font-weight: 600; }
+  .stat .v { font-size: 30px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.2; margin-top: 4px; }
+  .stat.main .v { font-size: 40px; }
+  .stat .s { font-size: 13px; color: var(--text-secondary); margin-top: 2px; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px; }
+  @media (max-width: 640px) { .compare { grid-template-columns: 1fr; } }
+  .compare .panel { margin-top: 0; }
+  .compare .col h3 { margin: 0 0 6px; font-size: 15px; }
+  .compare .col .big { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  table.kv { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+  table.kv td { padding: 4px 0; border-bottom: 1px solid var(--grid); }
+  table.kv td:last-child { text-align: right; }
+  .savings-banner {
+    margin-top: 16px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface-1); display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; box-shadow: var(--shadow);
+  }
+  .savings-banner .big { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  .chart-wrap { position: relative; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 12px; color: var(--text-secondary); margin: 4px 0 8px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  svg text { fill: var(--text-secondary); font-size: 12px; font-family: inherit; }
+  svg text.strong { fill: var(--text-primary); font-weight: 600; }
+  .tooltip {
+    position: absolute; pointer-events: none; background: var(--surface-1); color: var(--text-primary);
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+    box-shadow: 0 4px 16px rgba(0,0,0,.15); opacity: 0; transition: opacity .08s; white-space: nowrap; z-index: 5;
+  }
+  .tooltip.show { opacity: 1; }
+  .tooltip b { font-variant-numeric: tabular-nums; }
+
+  .guard { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .guard { grid-template-columns: 1fr; } }
+  .flag { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; padding: 2px 10px; border-radius: 999px; border: 1px solid currentColor; font-size: 13px; }
+  ul.reasons { margin: 8px 0 0; padding-left: 18px; font-size: 13px; color: var(--text-secondary); }
+  ul.reasons li { margin-bottom: 3px; }
+  .meter { height: 8px; background: var(--surface-2); border-radius: 8px; overflow: hidden; margin-top: 6px; border: 1px solid var(--border); }
+  .meter > div { height: 100%; background: var(--accent); border-radius: 8px; }
+
+  .note { font-size: 12px; color: var(--text-secondary); }
+  footer { max-width: 1320px; margin: 0 auto; padding: 0 24px 30px; font-size: 12px; color: var(--text-secondary); }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  table.data { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+  table.data th, table.data td { padding: 4px 6px; border-bottom: 1px solid var(--grid); text-align: right; }
+  table.data th:first-child, table.data td:first-child { text-align: left; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>AI Agent Cost Simulator</h1>
+    <p>Estimate Cost Per Transaction (CPT) for a small agent system, then see what routing, compression and caching save. Sample prices only.</p>
+  </div>
+  <div class="top-controls">
+    <label class="sr-only" for="currency">Currency</label>
+    <select id="currency" class="small" title="Currency">
+      <option value="USD">USD $</option>
+      <option value="GBP">GBP £</option>
+    </select>
+    <button id="themeBtn" class="icon-btn" type="button" title="Toggle light or dark">◐ Theme</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============ INPUTS ============ -->
+  <section aria-label="Inputs">
+    <div class="panel">
+      <h2><span class="layer">1</span>What are you building?</h2>
+      <label class="field"><span>Use case</span>
+        <select id="useCase"></select>
+        <span class="hint" id="useCaseHint"></span>
+      </label>
+      <label class="field"><span>Monthly transactions <span class="hint">(one user request handled end to end)</span></span>
+        <input type="number" id="volume" min="0" step="1000" value="50000">
+      </label>
+    </div>
+
+    <div class="panel">
+      <h2><span class="layer">2</span>Agent design: tokens and topology</h2>
+      <div class="field-label">Agent topology</div>
+      <div class="seg" role="group" aria-label="Agent topology">
+        <button type="button" data-topo="single" aria-pressed="true">Single-agent loop</button>
+        <button type="button" data-topo="supervisor" aria-pressed="false">Supervisor + Workers</button>
+      </div>
+      <p class="hint" id="topoHint" style="margin:6px 0 10px"></p>
+      <div class="grid2">
+        <label class="field"><span>Frontier model</span><select id="frontierModel"></select><span class="hint" id="frontierPrice"></span></label>
+        <label class="field"><span>Cheap / worker model</span><select id="cheapModel"></select><span class="hint" id="cheapPrice"></span></label>
+      </div>
+
+      <details id="advanced">
+        <summary>Advanced: override token and step defaults</summary>
+        <div class="grid2">
+          <label class="field"><span>Reasoning steps</span><input type="number" id="steps" min="1" max="60" step="1"></label>
+          <label class="field"><span>Tool calls</span><input type="number" id="tools" min="0" max="200" step="1"></label>
+          <label class="field"><span>System prompt tokens</span><input type="number" id="sysTokens" min="0" step="100"></label>
+          <label class="field"><span>Tool schema tokens</span><input type="number" id="schemaTokens" min="0" step="100"></label>
+          <label class="field"><span>User input tokens</span><input type="number" id="userTokens" min="0" step="50"></label>
+          <label class="field"><span>Retrieved context tokens</span><input type="number" id="ragTokens" min="0" step="250"></label>
+          <label class="field"><span>Output tokens / step</span><input type="number" id="outTokens" min="0" step="50"></label>
+          <label class="field"><span>Tokens per tool result</span><input type="number" id="toolTokens" min="0" step="100"></label>
+        </div>
+        <div class="grid2" id="supAdvanced">
+          <label class="field"><span>Delegation brief tokens</span><input type="number" id="briefTokens" min="0" step="50"></label>
+          <label class="field"><span>Worker summary tokens</span><input type="number" id="summaryTokens" min="0" step="50"></label>
+        </div>
+        <button type="button" class="icon-btn" id="resetDefaults">Reset to use-case defaults</button>
+      </details>
+    </div>
+
+    <div class="panel">
+      <h2><span class="layer">3</span>Optimisation levers</h2>
+
+      <div class="lever" id="lv-routing">
+        <div class="lever-head"><strong>Model routing</strong>
+          <label class="switch"><input type="checkbox" id="routingOn" checked aria-label="Model routing on"><span></span></label></div>
+        <div class="lever-body">
+          <div class="hint" id="routingHint">Share of LLM calls sent to the cheap model.</div>
+          <div class="range-row"><input type="range" id="routingPct" min="0" max="100" step="5" value="60" aria-label="Share sent to cheap model"><output id="routingOut"></output></div>
+        </div>
+      </div>
+
+      <div class="lever" id="lv-compress">
+        <div class="lever-head"><strong>Context compression / pruning</strong>
+          <label class="switch"><input type="checkbox" id="compressOn" checked aria-label="Context compression on"><span></span></label></div>
+        <div class="lever-body">
+          <div class="hint">History kept each step (older turns summarised). Lower = more aggressive.</div>
+          <div class="range-row"><input type="range" id="retention" min="10" max="100" step="5" value="60" aria-label="History retained per step"><output id="retentionOut"></output></div>
+        </div>
+      </div>
+
+      <div class="lever" id="lv-cache">
+        <div class="lever-head"><strong>Prompt / semantic caching</strong>
+          <label class="switch"><input type="checkbox" id="cacheOn" checked aria-label="Prompt caching on"><span></span></label></div>
+        <div class="lever-body">
+          <div class="hint">Discount on static tokens (system prompt and tool schemas) when served from cache.</div>
+          <div class="range-row"><input type="range" id="cacheDiscount" min="0" max="95" step="5" value="90" aria-label="Cache discount"><output id="cacheDiscountOut"></output></div>
+          <div class="hint">Cache hit rate</div>
+          <div class="range-row"><input type="range" id="cacheHit" min="0" max="100" step="5" value="80" aria-label="Cache hit rate"><output id="cacheHitOut"></output></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2><span class="layer">4</span>Infra overhead (non-LLM)</h2>
+      <div class="grid2">
+        <label class="field"><span>Vector DB reads / txn</span><input type="number" id="vecReads" min="0" step="1"></label>
+        <label class="field"><span>Cost per 1k reads <span class="hint cur"></span></span><input type="number" id="vecCost" min="0" step="0.01"></label>
+        <label class="field"><span>Sandbox secs / txn</span><input type="number" id="sandboxSecs" min="0" step="1"></label>
+        <label class="field"><span>Cost per sandbox sec <span class="hint cur"></span></span><input type="number" id="sandboxCost" min="0" step="0.0001"></label>
+        <label class="field"><span>Gateway + observability / month <span class="hint cur"></span></span><input type="number" id="fixedMonthly" min="0" step="10"></label>
+        <label class="field"><span>Per 1k LLM calls (tracing) <span class="hint cur"></span></span><input type="number" id="perCallCost" min="0" step="0.01"></label>
+      </div>
+      <p class="note">Infra costs are entered in USD and converted for display. The fixed monthly cost is spread across your transaction volume.</p>
+    </div>
+  </section>
+
+  <!-- ============ OUTPUTS ============ -->
+  <section aria-label="Results" aria-live="polite">
+    <div class="hero">
+      <div class="stat main">
+        <div class="k">Cost per transaction (optimised)</div>
+        <div class="v" id="cptOpt">–</div>
+        <div class="s" id="cptBase">–</div>
+      </div>
+      <div class="stat">
+        <div class="k">Monthly run-rate</div>
+        <div class="v" id="monthly">–</div>
+        <div class="s" id="monthlyBase">–</div>
+      </div>
+      <div class="stat">
+        <div class="k">Annual run-rate</div>
+        <div class="v" id="annual">–</div>
+        <div class="s" id="annualBase">–</div>
+      </div>
+    </div>
+
+    <div class="savings-banner" id="savings"></div>
+
+    <div class="compare">
+      <div class="panel col">
+        <h3>Baseline <span class="hint">(frontier model only, no levers)</span></h3>
+        <div class="big" id="baseBig"></div>
+        <table class="kv" id="baseTable"></table>
+      </div>
+      <div class="panel col">
+        <h3>Optimised <span class="hint">(levers applied)</span></h3>
+        <div class="big" id="optBig"></div>
+        <table class="kv" id="optTable"></table>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>Cost breakdown per transaction</h2>
+      <div class="legend" id="breakdownLegend"></div>
+      <div class="chart-wrap" id="breakdownWrap">
+        <svg id="breakdownChart" width="100%" height="150" role="img" aria-label="Stacked bar chart of cost per transaction, baseline versus optimised"></svg>
+        <div class="tooltip" id="tip1"></div>
+      </div>
+      <details>
+        <summary>Show as table</summary>
+        <table class="data" id="breakdownTable"></table>
+      </details>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2><span class="layer">2</span>Why it compounds: input tokens per LLM call</h2>
+      <p class="note" style="margin-top:-6px">Every step re-reads the system prompt plus all earlier history, so input grows with each call. Compression flattens the curve.</p>
+      <div class="legend" id="growthLegend"></div>
+      <div class="chart-wrap" id="growthWrap">
+        <svg id="growthChart" width="100%" height="220" role="img" aria-label="Line chart of input tokens per LLM call, baseline versus optimised"></svg>
+        <div class="tooltip" id="tip2"></div>
+      </div>
+      <details>
+        <summary>Show as table</summary>
+        <table class="data" id="growthTable"></table>
+      </details>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2><span class="layer">4</span>SLA guardrails</h2>
+      <div class="guard">
+        <div>
+          <div class="field-label">Estimated latency per transaction</div>
+          <div id="latency"></div>
+          <div class="meter"><div id="latencyBar"></div></div>
+          <p class="note" id="latencyNote"></p>
+        </div>
+        <div>
+          <div class="field-label">Accuracy risk</div>
+          <div id="risk"></div>
+          <ul class="reasons" id="riskReasons"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>Topology check</h2>
+      <div id="topoCompare" style="font-size:14px"></div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Estimates only, not financial advice. All prices and defaults are synthetic samples; check your provider's current price list before you budget.
+  Runs entirely in your browser, with no network calls.
+</footer>
+
+<script>
+/* =====================================================================
+   PRICING — the only place prices live. Edit freely.
+   - Prices are USD per 1,000,000 tokens (input / output).
+   - cachedInputMultiplier is not used directly; the cache discount slider
+     in the UI decides how much cheaper a cached static token is.
+   - latency: firstTokenSec = time to first token; tokensPerSec = output speed.
+     Used only for the relative-latency guardrail.
+   - tier: "small" | "mid" | "frontier". Used by the accuracy-risk flag.
+   - fx.GBP: USD -> GBP display rate (sample).
+   All values below are SYNTHETIC SAMPLES, not any vendor's real prices.
+   ===================================================================== */
+const PRICING = {
+  "currency": "USD",
+  "unit": "per_1M_tokens",
+  "fx": { "USD": 1, "GBP": 0.79 },
+  "models": {
+    "frontier-xl": { "label": "Frontier XL (sample)",   "tier": "frontier", "input": 15.00, "output": 75.00, "latency": { "firstTokenSec": 1.6, "tokensPerSec": 45 } },
+    "frontier":    { "label": "Frontier (sample)",      "tier": "frontier", "input": 5.00,  "output": 25.00, "latency": { "firstTokenSec": 1.1, "tokensPerSec": 65 } },
+    "balanced":    { "label": "Balanced mid (sample)",  "tier": "mid",      "input": 3.00,  "output": 15.00, "latency": { "firstTokenSec": 0.8, "tokensPerSec": 85 } },
+    "economy":     { "label": "Economy small (sample)", "tier": "small",    "input": 0.80,  "output": 4.00,  "latency": { "firstTokenSec": 0.4, "tokensPerSec": 140 } },
+    "nano":        { "label": "Nano (sample)",          "tier": "small",    "input": 0.15,  "output": 0.60,  "latency": { "firstTokenSec": 0.3, "tokensPerSec": 180 } }
+  },
+  "defaults": { "frontierModel": "frontier", "cheapModel": "economy" }
+};
+
+/* Use-case presets: business choice -> technical defaults (all synthetic). */
+const USE_CASES = {
+  faq: {
+    label: "Simple FAQ / lookup", complexity: 0,
+    hint: "Answer from a knowledge base. Few steps, one retrieval.",
+    steps: 2, tools: 1, sysTokens: 800, schemaTokens: 400, userTokens: 120, ragTokens: 1500,
+    outTokens: 200, toolTokens: 600, briefTokens: 200, summaryTokens: 120,
+    vecReads: 2, sandboxSecs: 0
+  },
+  standard: {
+    label: "Standard task (triage, drafting, CRUD)", complexity: 1,
+    hint: "Multi-step task with a few tool calls, such as ticket triage or drafting a reply.",
+    steps: 6, tools: 4, sysTokens: 1500, schemaTokens: 1500, userTokens: 300, ragTokens: 3000,
+    outTokens: 350, toolTokens: 1200, briefTokens: 300, summaryTokens: 200,
+    vecReads: 4, sandboxSecs: 0
+  },
+  research: {
+    label: "Deep research / analysis", complexity: 2,
+    hint: "Long loops, many tool calls and big context, such as research reports or code analysis.",
+    steps: 14, tools: 12, sysTokens: 2500, schemaTokens: 3000, userTokens: 500, ragTokens: 8000,
+    outTokens: 600, toolTokens: 2500, briefTokens: 450, summaryTokens: 300,
+    vecReads: 12, sandboxSecs: 20
+  }
+};
+
+/* Infra defaults (USD). Editable in the UI. */
+const INFRA_DEFAULTS = { vecCost: 0.40, sandboxCost: 0.0001, fixedMonthly: 150, perCallCost: 0.05 };
+
+const TECH_FIELDS = ["steps","tools","sysTokens","schemaTokens","userTokens","ragTokens","outTokens","toolTokens","briefTokens","summaryTokens"];
+const $ = id => document.getElementById(id);
+
+/* ---------------------------------------------------------------------
+   ENGINE
+   Every LLM call is one record: { role, model, staticIn, dynamicIn, out }.
+   Costs are computed from the list of calls so nothing is "just multiplied".
+   --------------------------------------------------------------------- */
+
+/* Runs a compounding agent loop and returns its calls.
+   Step k input = static (system + schemas) + task context + history,
+   where history = outputs and tool results of steps 1..k-1.
+   With compression, older history is summarised to `retention` of its size
+   before each new step: h_k = r * h_{k-1} + new_{k-1}. With r = 1 history grows
+   linearly and cumulative input grows quadratically; with r < 1 it levels off. */
+function runLoop({ steps, staticTok, taskTok, outTok, toolTokPerStep, retention, role }) {
+  const calls = [];
+  let history = 0;
+  for (let k = 1; k <= steps; k++) {
+    calls.push({ role, staticIn: staticTok, dynamicIn: taskTok + history, out: outTok });
+    history = history * retention + outTok + toolTokPerStep;
+  }
+  return calls;
+}
+
+/* Builds the full call list for one transaction. */
+function buildCalls(p, opt) {
+  const r = opt.compress ? p.retention : 1;
+  const staticTok = p.sysTokens + p.schemaTokens;
+  const toolPerStep = p.steps > 0 ? (p.tools * p.toolTokens) / p.steps : 0;
+
+  if (p.topology === "single") {
+    return runLoop({ steps: p.steps, staticTok, taskTok: p.userTokens + p.ragTokens,
+      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: r, role: "agent" });
+  }
+
+  /* Supervisor + Workers.
+     - The work is split into D sub-tasks of ~3 steps each.
+     - The supervisor (always the frontier model) plans, delegates each sub-task,
+       reads a short summary back, and writes the final answer.
+     - Each worker starts with a FRESH, smaller context: a worker prompt (half the
+       system prompt), only the tool schemas it needs, the delegation brief and a
+       share of the retrieved context. Its history resets per sub-task.
+     Orchestration overhead = the extra supervisor calls + briefs + summaries. */
+  const D = Math.max(1, Math.ceil(p.steps / 3));
+  const calls = [];
+  const supStatic = p.sysTokens;                         // supervisor sees no tool schemas
+  let supHistory = 0;
+  // plan
+  calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens, out: p.briefTokens * D * 0.5 + 150 });
+  supHistory += p.briefTokens * D * 0.5 + 150;
+  let remaining = p.steps;
+  for (let d = 0; d < D; d++) {
+    const s = Math.ceil(remaining / (D - d));
+    remaining -= s;
+    const workerStatic = Math.round(p.sysTokens * 0.5 + p.schemaTokens);
+    const workerTask = p.briefTokens + p.ragTokens / D;
+    calls.push(...runLoop({ steps: s, staticTok: workerStatic, taskTok: workerTask,
+      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: r, role: "worker" }));
+    // supervisor reads the summary and decides what is next
+    supHistory = supHistory * r + p.summaryTokens;
+    calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: d === D - 1 ? p.outTokens : p.briefTokens });
+    supHistory += d === D - 1 ? 0 : p.briefTokens;
+  }
+  return calls;
+}
+
+/* Prices a call list. In "baseline" every call uses the frontier model, no caching.
+   In "optimised", routing sends a share of calls to the cheap model (blended price):
+   - single-agent: the share applies to all calls;
+   - supervisor+workers: the supervisor stays on frontier, the share applies to workers. */
+function priceCalls(calls, p, opt) {
+  const F = PRICING.models[p.frontierModel], C = PRICING.models[p.cheapModel];
+  const share = opt.routing ? p.routingPct : 0;
+  const hit = opt.cache ? p.cacheHit : 0;            // share of static tokens served from cache
+  let inUncached = 0, inCached = 0, out = 0, tokIn = 0, tokOut = 0, latency = 0;
+  for (const c of calls) {
+    const s = c.role === "supervisor" ? 0 : share;
+    const inPrice = (s * C.input + (1 - s) * F.input) / 1e6;
+    const outPrice = (s * C.output + (1 - s) * F.output) / 1e6;
+    const staticCost = c.staticIn * inPrice;
+    inCached += staticCost * hit * (1 - p.cacheDiscount);
+    inUncached += staticCost * (1 - hit) + c.dynamicIn * inPrice;
+    out += c.out * outPrice;
+    tokIn += c.staticIn + c.dynamicIn; tokOut += c.out;
+    // latency: first-token + generation, blended by share; caching trims prefill a little
+    const lat = m => m.latency.firstTokenSec * (opt.cache ? 0.85 : 1) + c.out / m.latency.tokensPerSec + (c.staticIn + c.dynamicIn) / 20000;
+    latency += s * lat(C) + (1 - s) * lat(F);
+  }
+  // infra
+  const infra = p.vecReads * p.vecCost / 1000
+              + p.sandboxSecs * p.sandboxCost
+              + calls.length * p.perCallCost / 1000
+              + (p.volume > 0 ? p.fixedMonthly / p.volume : 0);
+  const total = inUncached + inCached + out + infra;
+  return { inUncached, inCached, out, infra, total, tokIn, tokOut, calls: calls.length, latency, perCall: calls.map(c => c.staticIn + c.dynamicIn) };
+}
+
+function simulate(p, topologyOverride) {
+  const q = topologyOverride ? { ...p, topology: topologyOverride } : p;
+  const none = { routing: false, compress: false, cache: false };
+  const levers = { routing: p.routingOn, compress: p.compressOn, cache: p.cacheOn };
+  const baseCalls = buildCalls(q, none);
+  const optCalls = buildCalls(q, levers);
+  return { base: priceCalls(baseCalls, q, none), opt: priceCalls(optCalls, q, levers) };
+}
+
+/* Accuracy-risk heuristic: complexity vs. how hard the levers are pushed. */
+function accuracyRisk(p) {
+  const uc = USE_CASES[p.useCase];
+  const cheap = PRICING.models[p.cheapModel], front = PRICING.models[p.frontierModel];
+  const reasons = []; let score = 0;
+  const share = p.routingOn ? p.routingPct : 0;
+  if (p.compressOn) {
+    if (p.retention < 0.3) { score += 1 + uc.complexity; reasons.push(`Very aggressive compression (${pct(p.retention)} kept) can drop facts the agent needs later.`); }
+    else if (p.retention < 0.5 && uc.complexity >= 1) { score += uc.complexity; reasons.push(`Compression below 50% on a ${uc.complexity === 2 ? "deep research" : "multi-step"} task risks losing earlier tool results.`); }
+  }
+  if (share > 0) {
+    const plannerSafe = p.topology === "supervisor";
+    if (cheap.tier === "small" && uc.complexity === 2 && share > (plannerSafe ? 0.85 : 0.5)) { score += 2; reasons.push(`${pct(share)} of ${plannerSafe ? "worker" : ""} calls on a small model for deep research is likely to hurt answer quality.`); }
+    else if (cheap.tier === "small" && uc.complexity === 1 && share > (plannerSafe ? 0.95 : 0.8)) { score += 1; reasons.push(`Almost all calls on a small model for a multi-step task. Test it on real cases first.`); }
+  }
+  if (front.tier !== "frontier" && uc.complexity === 2) { score += 1; reasons.push(`The "frontier" slot is a ${front.tier}-tier model; complex planning may suffer.`); }
+  if (p.topology === "supervisor" && uc.complexity >= 1 && score > 0) { score -= 1; reasons.push("Mitigation: a frontier supervisor still does the planning and checks worker output."); }
+  const level = score >= 3 ? "High" : score >= 1 ? "Medium" : "Low";
+  if (!reasons.length) reasons.push("Levers are within a range that usually holds quality for this use case.");
+  return { level, reasons };
+}
+
+/* ---------------------------------------------------------------------
+   FORMATTING
+   --------------------------------------------------------------------- */
+function cur() { return $("currency").value; }
+function fx(v) { return v * PRICING.fx[cur()]; }
+function money(v, digits) {
+  const x = fx(v);
+  let d = digits;
+  if (d === undefined) d = Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 1 ? 2 : Math.abs(x) >= 0.01 ? 4 : 5;
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: cur(), minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+}
+function compactMoney(v) {
+  const x = fx(v);
+  if (Math.abs(x) < 1000) return money(v);
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: cur(), notation: "compact", maximumFractionDigits: 1 }).format(x);
+}
+function num(v) { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(v); }
+function pct(v) { return Math.round(v * 100) + "%"; }
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+/* ---------------------------------------------------------------------
+   UI
+   --------------------------------------------------------------------- */
+let topology = "single";
+
+function readParams() {
+  const n = id => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : 0; };
+  const p = { useCase: $("useCase").value, topology, volume: n("volume"),
+    frontierModel: $("frontierModel").value, cheapModel: $("cheapModel").value,
+    routingOn: $("routingOn").checked, routingPct: n("routingPct") / 100,
+    compressOn: $("compressOn").checked, retention: n("retention") / 100,
+    cacheOn: $("cacheOn").checked, cacheDiscount: n("cacheDiscount") / 100, cacheHit: n("cacheHit") / 100 };
+  TECH_FIELDS.forEach(f => p[f] = n(f));
+  p.steps = Math.max(1, Math.round(p.steps));
+  ["vecReads","vecCost","sandboxSecs","sandboxCost","fixedMonthly","perCallCost"].forEach(f => p[f] = n(f));
+  return p;
+}
+
+function applyUseCase(key) {
+  const uc = USE_CASES[key];
+  TECH_FIELDS.forEach(f => $(f).value = uc[f]);
+  $("vecReads").value = uc.vecReads;
+  $("sandboxSecs").value = uc.sandboxSecs;
+  $("useCaseHint").textContent = uc.hint;
+}
+
+function setTopology(t) {
+  topology = t;
+  document.querySelectorAll("[data-topo]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.topo === t)));
+  $("topoHint").textContent = t === "single"
+    ? "One agent loops: think, call a tool, read the result, repeat. Simple, but context keeps growing."
+    : "A frontier supervisor plans and delegates short sub-tasks to workers with fresh, small contexts. Adds orchestration calls, but routine work can run on the cheap model.";
+  $("routingHint").textContent = t === "single"
+    ? "Share of LLM calls sent to the cheap model."
+    : "Share of worker calls sent to the cheap model (the supervisor stays on the frontier model).";
+  $("supAdvanced").style.display = t === "supervisor" ? "" : "none";
+}
+
+function render() {
+  const p = readParams();
+  const { base, opt } = simulate(p);
+  const vol = p.volume;
+
+  ["routing","compress","cache"].forEach(k => $("lv-" + k).classList.toggle("off", !$(k + "On").checked));
+  $("routingOut").textContent = pct(p.routingPct);
+  $("retentionOut").textContent = pct(p.retention);
+  $("cacheDiscountOut").textContent = pct(p.cacheDiscount);
+  $("cacheHitOut").textContent = pct(p.cacheHit);
+  document.querySelectorAll(".cur").forEach(e => e.textContent = "(USD)");
+  [["frontierModel", "frontierPrice"], ["cheapModel", "cheapPrice"]].forEach(([m, h]) => {
+    const md = PRICING.models[p[m]];
+    $(h).textContent = `${money(md.input, 2)} in / ${money(md.output, 2)} out per 1M tokens`;
+  });
+
+  $("cptOpt").textContent = money(opt.total);
+  $("cptBase").textContent = `Baseline ${money(base.total)} per transaction`;
+  $("monthly").textContent = compactMoney(opt.total * vol);
+  $("monthlyBase").textContent = `Baseline ${compactMoney(base.total * vol)}`;
+  $("annual").textContent = compactMoney(opt.total * vol * 12);
+  $("annualBase").textContent = `Baseline ${compactMoney(base.total * vol * 12)}`;
+
+  const saved = base.total - opt.total;
+  const savedPct = base.total > 0 ? saved / base.total : 0;
+  const cls = saved >= 0 ? "good" : "bad";
+  $("savings").innerHTML = saved >= 0
+    ? `<span>Levers save</span><span class="big ${cls}">${money(saved)}</span><span>per transaction (<b class="${cls}">${pct(savedPct)}</b>)</span><span>· <b>${compactMoney(saved * vol)}</b> a month · <b>${compactMoney(saved * vol * 12)}</b> a year</span>`
+    : `<span>These settings cost</span><span class="big bad">${money(-saved)}</span><span>more per transaction than the baseline (${pct(-savedPct)}).</span>`;
+
+  const rows = r => [
+    ["LLM calls per transaction", num(r.calls)],
+    ["Input tokens", num(r.tokIn)],
+    ["Output tokens", num(r.tokOut)],
+    ["LLM input", money(r.inUncached + r.inCached)],
+    ["LLM output", money(r.out)],
+    ["Infra", money(r.infra)],
+    ["Monthly", compactMoney(r.total * vol)],
+  ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  $("baseBig").textContent = money(base.total) + " / txn";
+  $("optBig").textContent = money(opt.total) + " / txn";
+  $("baseTable").innerHTML = rows(base);
+  $("optTable").innerHTML = rows(opt);
+
+  drawBreakdown(base, opt);
+  drawGrowth(base, opt);
+
+  // latency guardrail
+  const ratio = base.latency > 0 ? opt.latency / base.latency : 1;
+  $("latency").innerHTML = `<span style="font-size:22px;font-weight:700">${opt.latency.toFixed(1)}s</span> <span class="hint">optimised vs ${base.latency.toFixed(1)}s baseline (${ratio.toFixed(2)}×)</span>`;
+  $("latencyBar").style.width = Math.min(100, opt.latency / Math.max(opt.latency, base.latency) * 100) + "%";
+  $("latencyBar").style.background = opt.latency > 60 ? "var(--bad)" : opt.latency > 20 ? "var(--warn)" : "var(--good)";
+  $("latencyNote").textContent = (p.topology === "supervisor" ? "Assumes workers run one after another; parallel workers would be faster. " : "") +
+    "Rough model: time to first token plus generation speed per call (sample speeds from PRICING).";
+
+  const risk = accuracyRisk(p);
+  const rc = risk.level === "High" ? "bad" : risk.level === "Medium" ? "warn" : "good";
+  const icon = risk.level === "High" ? "⚠" : risk.level === "Medium" ? "!" : "✓";
+  $("risk").innerHTML = `<span class="flag ${rc}">${icon} ${risk.level} risk</span>`;
+  $("riskReasons").innerHTML = risk.reasons.map(r => `<li>${esc(r)}</li>`).join("");
+
+  // topology check
+  const other = p.topology === "single" ? "supervisor" : "single";
+  const alt = simulate(p, other);
+  const names = { single: "Single-agent loop", supervisor: "Supervisor + Workers" };
+  const diff = alt.opt.total - opt.total;
+  $("topoCompare").innerHTML = `With the same levers, <b>${names[other]}</b> would cost <b>${money(alt.opt.total)}</b> per transaction (baseline ${money(alt.base.total)}), ` +
+    (diff > 0 ? `<span class="good">${pct(diff / opt.total)} more</span> than your current choice.` : `<span class="warn">${pct(-diff / opt.total)} less</span> than your current choice.`) +
+    ` <span class="note">It makes ${num(alt.opt.calls)} LLM calls versus ${num(opt.calls)}.</span>`;
+}
+
+/* ---------- Charts (inline SVG, no dependencies) ---------- */
+const SEGMENTS = [
+  { key: "inUncached", label: "LLM input", color: "var(--series-1)" },
+  { key: "inCached", label: "LLM input (cached)", color: "var(--series-2)" },
+  { key: "out", label: "LLM output", color: "var(--series-3)" },
+  { key: "infra", label: "Infra", color: "var(--series-4)" },
+];
+
+function legend(el, items) {
+  el.innerHTML = items.map(i => `<span><i style="background:${i.color}"></i>${esc(i.label)}</span>`).join("");
+}
+
+function showTip(tip, wrap, html, x, y) {
+  tip.innerHTML = html; tip.classList.add("show");
+  const w = wrap.clientWidth, tw = tip.offsetWidth;
+  tip.style.left = Math.min(Math.max(0, x + 12), w - tw) + "px";
+  tip.style.top = Math.max(0, y - tip.offsetHeight - 8) + "px";
+}
+function hideTip(tip) { tip.classList.remove("show"); }
+
+function drawBreakdown(base, opt) {
+  const svg = $("breakdownChart"), wrap = $("breakdownWrap"), tip = $("tip1");
+  legend($("breakdownLegend"), SEGMENTS);
+  const W = svg.clientWidth || 600, labelW = 84, valW = 90, H = 150;
+  const max = Math.max(base.total, opt.total) || 1;
+  const barH = 34, gap = 2;
+  const scale = (W - labelW - valW) / max;
+  const bars = [["Baseline", base, 28], ["Optimised", opt, 88]];
+  let s = "";
+  // grid
+  const ticks = W < 520 ? 2 : 4;
+  for (let i = 0; i <= ticks; i++) {
+    const x = labelW + (W - labelW - valW) * i / ticks;
+    s += `<line x1="${x}" x2="${x}" y1="16" y2="${H - 18}" stroke="var(--grid)"/>`;
+    s += `<text x="${x}" y="${H - 4}" text-anchor="${i === 0 ? "start" : "middle"}">${esc(money(max * i / ticks, max < 0.1 ? 4 : max < 10 ? 3 : 2))}</text>`;
+  }
+  bars.forEach(([name, r, y]) => {
+    s += `<text class="strong" x="0" y="${y + barH / 2 + 4}">${name}</text>`;
+    let x = labelW;
+    const segs = SEGMENTS.filter(sg => r[sg.key] > 0);
+    segs.forEach((sg, i) => {
+      const w = Math.max(0, r[sg.key] * scale - (i < segs.length - 1 ? gap : 0));
+      const last = i === segs.length - 1;
+      const rad = last ? 4 : 0;
+      s += last
+        ? `<path d="M${x},${y} h${Math.max(0, w - rad)} a${rad},${rad} 0 0 1 ${rad},${rad} v${barH - 2 * rad} a${rad},${rad} 0 0 1 -${rad},${rad} h-${Math.max(0, w - rad)} z" fill="${sg.color}" data-name="${name}" data-seg="${sg.key}"/>`
+        : `<rect x="${x}" y="${y}" width="${w}" height="${barH}" fill="${sg.color}" data-name="${name}" data-seg="${sg.key}"/>`;
+      x += w + (last ? 0 : gap);
+    });
+    s += `<text class="strong" x="${labelW + r.total * scale + 8}" y="${y + barH / 2 + 4}">${esc(money(r.total))}</text>`;
+    // hit area
+    s += `<rect x="0" y="${y - 6}" width="${W}" height="${barH + 12}" fill="transparent" data-hit="${name}"/>`;
+  });
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  svg.onmousemove = e => {
+    const t = e.target.closest("[data-hit],[data-seg]");
+    if (!t) return hideTip(tip);
+    const name = t.dataset.hit || t.dataset.name;
+    const r = name === "Baseline" ? base : opt;
+    const rect = wrap.getBoundingClientRect();
+    showTip(tip, wrap, `<div class="strong" style="font-weight:600;margin-bottom:2px">${name}</div>` +
+      SEGMENTS.map(sg => `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${sg.color};margin-right:6px"></i>${sg.label}: <b>${esc(money(r[sg.key]))}</b> (${pct(r.total ? r[sg.key] / r.total : 0)})</div>`).join("") +
+      `<div style="margin-top:2px">Total: <b>${esc(money(r.total))}</b></div>`, e.clientX - rect.left, e.clientY - rect.top);
+  };
+  svg.onmouseleave = () => hideTip(tip);
+  $("breakdownTable").innerHTML = `<tr><th>Scenario</th>${SEGMENTS.map(s => `<th>${s.label}</th>`).join("")}<th>Total</th></tr>` +
+    [["Baseline", base], ["Optimised", opt]].map(([n, r]) => `<tr><td>${n}</td>${SEGMENTS.map(s => `<td>${esc(money(r[s.key]))}</td>`).join("")}<td>${esc(money(r.total))}</td></tr>`).join("");
+}
+
+function drawGrowth(base, opt) {
+  const svg = $("growthChart"), wrap = $("growthWrap"), tip = $("tip2");
+  const series = [
+    { name: "Baseline", data: base.perCall, color: "var(--series-1)" },
+    { name: "Optimised", data: opt.perCall, color: "var(--series-2)" },
+  ];
+  legend($("growthLegend"), series.map(s => ({ label: s.name, color: s.color })));
+  const W = svg.clientWidth || 600, H = 220, L = 56, R = 76, T = 12, B = 28;
+  const n = Math.max(base.perCall.length, opt.perCall.length);
+  const max = Math.max(...base.perCall, ...opt.perCall, 1);
+  const niceMax = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))); return Math.ceil(max / p) * p; })();
+  const x = i => L + (n <= 1 ? 0 : (W - L - R) * i / (n - 1));
+  const y = v => T + (H - T - B) * (1 - v / niceMax);
+  let s = "";
+  for (let i = 0; i <= 4; i++) {
+    const v = niceMax * i / 4;
+    s += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/>`;
+    s += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v >= 1000 ? (v / 1000).toFixed(v % 1000 ? 1 : 0) + "k" : v}</text>`;
+  }
+  const tickEvery = Math.max(1, Math.ceil(n / 10));
+  for (let i = 0; i < n; i += tickEvery) s += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle">${i + 1}</text>`;
+  s += `<text x="${W - R}" y="${H - 8}" text-anchor="end" dx="${R - 4}">call #</text>`;
+  series.forEach(se => {
+    const pts = se.data.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+    s += `<polyline points="${pts}" fill="none" stroke="${se.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const li = se.data.length - 1;
+    if (li >= 0) {
+      s += `<circle cx="${x(li)}" cy="${y(se.data[li])}" r="4" fill="${se.color}" stroke="var(--surface-1)" stroke-width="2"/>`;
+    }
+  });
+  // end labels (avoid collisions)
+  const ends = series.map(se => ({ name: se.name, yy: y(se.data[se.data.length - 1] || 0), xx: x(se.data.length - 1) }));
+  if (Math.abs(ends[0].yy - ends[1].yy) < 14) { const mid = (ends[0].yy + ends[1].yy) / 2; const up = ends[0].yy <= ends[1].yy ? 0 : 1; ends[up].yy = mid - 7; ends[1 - up].yy = mid + 7; }
+  ends.forEach(e => s += `<text class="strong" x="${e.xx + 8}" y="${e.yy + 4}">${e.name}</text>`);
+  s += `<line id="cross" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--text-secondary)" stroke-dasharray="3 3" visibility="hidden"/>`;
+  s += `<rect x="${L}" y="${T}" width="${W - L - R}" height="${H - T - B}" fill="transparent" id="growthHit"/>`;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.innerHTML = s;
+  const cross = svg.querySelector("#cross");
+  svg.onmousemove = e => {
+    const rect = svg.getBoundingClientRect();
+    const mx = (e.clientX - rect.left) * (W / rect.width);
+    if (mx < L - 10 || mx > W - R + 10) { hideTip(tip); cross.setAttribute("visibility", "hidden"); return; }
+    const i = Math.max(0, Math.min(n - 1, Math.round((mx - L) / ((W - L - R) / Math.max(1, n - 1)))));
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    const wr = wrap.getBoundingClientRect();
+    showTip(tip, wrap, `<div style="font-weight:600;margin-bottom:2px">LLM call ${i + 1}</div>` +
+      series.map(se => `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${se.color};margin-right:6px"></i>${se.name}: <b>${se.data[i] !== undefined ? num(se.data[i]) + " tokens in" : "–"}</b></div>`).join(""),
+      e.clientX - wr.left, e.clientY - wr.top);
+  };
+  svg.onmouseleave = () => { hideTip(tip); cross.setAttribute("visibility", "hidden"); };
+  let t = `<tr><th>Call</th>${series.map(s => `<th>${s.name} input tokens</th>`).join("")}</tr>`;
+  for (let i = 0; i < n; i++) t += `<tr><td>${i + 1}</td>${series.map(s => `<td>${s.data[i] !== undefined ? num(s.data[i]) : "–"}</td>`).join("")}</tr>`;
+  $("growthTable").innerHTML = t;
+}
+
+/* ---------- Init ---------- */
+function init() {
+  const uc = $("useCase");
+  Object.entries(USE_CASES).forEach(([k, v]) => uc.add(new Option(v.label, k)));
+  uc.value = "standard";
+  ["frontierModel", "cheapModel"].forEach(id => {
+    Object.entries(PRICING.models).forEach(([k, m]) => $(id).add(new Option(m.label, k)));
+    $(id).value = PRICING.defaults[id];
+  });
+  Object.entries(INFRA_DEFAULTS).forEach(([k, v]) => $(k).value = v);
+  applyUseCase("standard");
+  setTopology("single");
+
+  uc.addEventListener("change", () => { applyUseCase(uc.value); render(); });
+  $("resetDefaults").addEventListener("click", () => { applyUseCase(uc.value); render(); });
+  document.querySelectorAll("[data-topo]").forEach(b => b.addEventListener("click", () => { setTopology(b.dataset.topo); render(); }));
+  document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", render));
+
+  const root = document.documentElement;
+  const saved = (() => { try { return localStorage.getItem("acs-theme"); } catch { return null; } })();
+  if (saved) root.dataset.theme = saved;
+  $("themeBtn").addEventListener("click", () => {
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    try { localStorage.setItem("acs-theme", root.dataset.theme); } catch {}
+  });
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(render, 100); });
+  render();
+}
+init();
+</script>
+</body>
+</html>
