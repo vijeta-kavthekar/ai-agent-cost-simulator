@@ -60,7 +60,7 @@ A selector in the agent design panel adds calls or context on top of the base lo
 
 ### Results
 
-**Output:** headline CPT, monthly and annual run-rate, Baseline (frontier model only, no levers) against Optimised side by side, the amount and percentage saved, and a stacked cost breakdown (LLM input, cached input, output, infra, guardrails and evals). Every chart has a "Show as table" view. Pick USD or GBP at the top right. The theme follows your system's light or dark setting and can be toggled. All currency is shown with 2 decimals; small amounts also show a "per 1k transactions" figure so differences stay visible.
+**Output:** headline CPT, monthly and annual run-rate, Baseline (frontier model only, no levers) against Optimised side by side, the amount and percentage saved, and a stacked cost breakdown (LLM input, cached input, output, infra, guardrails and evals). Every chart has a "Show as table" view. Pick USD, GBP or EUR at the top right (it opens in USD; GBP and EUR use approximate FX rates from `PRICING.fx`). The theme follows your system's light or dark setting and can be toggled. All currency is shown with 2 decimals; small amounts also show a "per 1k transactions" figure so differences stay visible.
 
 - **Savings by lever:** what routing, compression and caching each save on their own (with their current slider settings) against the baseline, next to the combined saving. A lever that is switched off shows what it would save if switched on.
 - **Architecture Advisor:** plain-language recommendations, each with a one-line rationale: topology (single-agent vs supervisor-worker), the model-routing split, whether prompt caching is worth it, a RAG vs long-context note, and how your reasoning pattern compares with the cheapest one.
@@ -86,7 +86,7 @@ All model prices are in one commented `PRICING` object at the top of the `<scrip
 ```js
 const PRICING = {
   "updated": "Dec 2026",
-  "fx": { "USD": 1, "GBP": 0.79 },          // display FX rate
+  "fx": { "USD": 1, "GBP": 0.79, "EUR": 0.85 }, // display FX rates
   "models": {
     "claude-opus-5-5": { "label": "Claude Opus 5.5", "provider": "Anthropic", "tier": "frontier",
                          "input": 4.00, "output": 20.00,      // USD per 1M tokens
@@ -114,7 +114,7 @@ Not built yet. Ideas for later:
 
 ## Credits
 
-Built by [Vijeta Kavthekar](https://www.linkedin.com/in/REPLACE-WITH-LINKEDIN-HANDLE).
+Built by [Vijeta Kavthekar](https://www.linkedin.com/in/vijeta-k/).
 
 ## License
 

@@ -248,6 +248,7 @@
     <select id="currency" class="small" title="Currency">
       <option value="USD">USD $</option>
       <option value="GBP">GBP £</option>
+      <option value="EUR">EUR €</option>
     </select>
     <button id="copyLink" class="icon-btn" type="button" title="Copy a link that reopens this exact scenario">🔗 Copy link</button>
     <button id="themeBtn" class="icon-btn" type="button" title="Toggle light or dark">◐ Theme</button>
@@ -519,7 +520,7 @@
 </main>
 
 <footer>
-  <p style="margin:0 0 6px">Built by <a href="https://www.linkedin.com/in/REPLACE-WITH-LINKEDIN-HANDLE" target="_blank" rel="noopener noreferrer"><!-- TODO: replace with Vijeta's LinkedIn profile URL -->Vijeta Kavthekar</a></p>
+  <p style="margin:0 0 6px">Built by <a href="https://www.linkedin.com/in/vijeta-k/" target="_blank" rel="noopener noreferrer">Vijeta Kavthekar</a></p>
   Estimates only, not financial advice. Model prices are indicative (updated Dec 2026) and every other default is an assumption; check your provider's current price list before you budget.
   Runs entirely in your browser, with no network calls. Shared links carry the scenario in the URL after #, which browsers don't send to the server.
 </footer>
@@ -543,13 +544,13 @@
      relative-latency guardrail.
    - tier: "small" | "mid" | "frontier". Used by the accuracy-risk flag and
      the Architecture Advisor.
-   - fx.GBP: USD -> GBP display rate (approximate).
+   - fx.GBP / fx.EUR: USD -> GBP / EUR display rates (approximate).
    ===================================================================== */
 const PRICING = {
   "currency": "USD",
   "unit": "per_1M_tokens",
   "updated": "Dec 2026",
-  "fx": { "USD": 1, "GBP": 0.79 },
+  "fx": { "USD": 1, "GBP": 0.79, "EUR": 0.85 },
   "models": {
     // Frontier tier
     "claude-opus-5-5":   { "label": "Claude Opus 5.5", "provider": "Anthropic",    "tier": "frontier", "input": 4.00, "output": 20.00, "latency": { "firstTokenSec": 1.2, "tokensPerSec": 60 } },
