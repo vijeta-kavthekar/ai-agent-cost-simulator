@@ -2,15 +2,86 @@
 
 [![Try it live](https://img.shields.io/badge/Try%20it-live-2ea44f?style=for-the-badge)](https://vijeta-kavthekar.github.io/ai-agent-cost-simulator/)
 
-**Live:** https://vijeta-kavthekar.github.io/ai-agent-cost-simulator/
+**What does one task done by an AI agent really cost, and how much can you cut it?**
 
-A single-page calculator that estimates the **Cost Per Transaction (CPT)** of a small AI agent system, and shows how much model routing, context compression and prompt caching would save. It's built for individuals and small teams running a handful of agents on one specific task, not for large platforms.
+A free, single-page calculator that estimates the **Cost Per Transaction (CPT)** of a small AI agent system, compares a naive baseline with an optimised design, and gives plain-language architecture advice. Nothing to install, nothing to sign up for.
+
+**Try it live:** https://vijeta-kavthekar.github.io/ai-agent-cost-simulator/
 
 > **Estimates only, not financial advice.** Model prices are **indicative, updated Dec 2026**, taken from each provider's public price page; every other default is an assumption. Edit them to match your provider before you budget.
 
-## What it shows
+## Why this exists
 
-The page is organised in four layers, plus optional reliability settings and decision panels.
+Most AI cost calculators do one sum: *tokens × price*. That works for a single chat reply, but agents don't work like that. An agent loops: it thinks, calls a tool, reads the result and thinks again, and **every step re-reads everything before it**. Add retries, guardrails, vector-database reads, tracing and a fixed monthly platform bill, and the real cost per task can be many times what a token calculator suggests.
+
+This simulator models those **unit economics of agentic systems** call by call, so you can see:
+
+- what one transaction really costs, and what that means per month and per year;
+- why cost grows faster than the number of steps (context compounding);
+- how much **model routing**, **context compression** and **prompt caching** would save, each on its own and combined;
+- whether a **single agent** or a **supervisor with workers** is cheaper for your task;
+- whether the agent pays for itself compared with a person doing the same task.
+
+## Who it's for
+
+Individuals, consultants and small teams who run, or are planning, **a handful of agents for one specific job** (support triage, drafting, research, data lookups) and want a credible number before they build or budget. It is not a capacity planner for large multi-tenant platforms.
+
+## What you get
+
+- **Headline Cost Per Transaction**, plus monthly and annual run-rate.
+- **Baseline vs Optimised**, side by side: frontier model only with no levers, against your chosen routing, compression and caching, with the amount and percentage saved.
+- **Cost breakdown** per transaction: LLM input, cached input, output, infrastructure, guardrails and evals.
+- **Savings by lever**, showing what each optimisation is worth on its own.
+- **Architecture Advisor:** recommendations on topology, model-routing split, caching, RAG vs long context and reasoning pattern, each with a one-line reason.
+- **ROI: agent vs human:** cost per task, monthly and annual saving, and payback period.
+- **Guardrail flags:** rough latency and an accuracy-risk warning when cost-cutting is likely to hurt quality, or when your "cheap" model actually costs more.
+- **Shareable link** that restores the whole scenario, USD / GBP / EUR display, light and dark theme, and a "Show as table" view for every chart.
+
+## How to run
+
+It's one HTML file with no build step, no dependencies and no network calls. Pick whichever is easiest:
+
+1. **Use it online (zero install):** open https://vijeta-kavthekar.github.io/ai-agent-cost-simulator/.
+2. **Open the file directly:** click **Code → Download ZIP** on this page, unzip it, and double-click `index.html`. It opens in your browser and works offline.
+3. **Run it from a local web server** (useful if you want to edit the code):
+
+   ```bash
+   git clone https://github.com/vijeta-kavthekar/ai-agent-cost-simulator.git
+   cd ai-agent-cost-simulator
+   python -m http.server 8000      # or: python3 -m http.server 8000
+   ```
+
+   Then open http://localhost:8000 in your browser. Any static server works too, for example `npx serve`.
+
+To host your own copy, fork the repo and turn on **GitHub Pages** (Settings → Pages → deploy from the `main` branch, root folder).
+
+## How to use it
+
+1. **Describe the job.** Pick a use case (Simple FAQ, Standard task or Deep research) and enter your monthly transaction volume. The use case fills in realistic technical defaults.
+2. **Design the agent.** Choose a topology (single-agent loop or supervisor + workers), a reasoning pattern (ReAct, Reflection, Plan-and-execute or RAG), and a frontier and a cheap model.
+3. **Pull the levers.** Switch routing, compression and caching on or off and move their sliders. Results update instantly.
+4. **Read the verdict.** Check the headline CPT, the baseline vs optimised comparison, the Architecture Advisor and the risk flags. Optionally enter a human cost per task to see ROI.
+5. **Share it.** Click **Copy link** to send the exact scenario to someone else.
+
+### Main inputs and levers
+
+| Input | What it means |
+|---|---|
+| Use case | Sets typical steps, tool calls and prompt sizes. Open **Advanced** to override any of them. |
+| Monthly volume | Transactions per month. Spreads fixed costs and scales the monthly totals. |
+| Topology | Single-agent loop, or a frontier supervisor that delegates short sub-tasks to workers with fresh contexts. |
+| Reasoning pattern | Adds calls or context on top of the base loop. The assumptions are editable. |
+| Frontier / cheap model | The two models used for routing, from Anthropic, OpenAI and Google. |
+| Model routing | Share of calls (or worker calls) sent to the cheap model. |
+| Context compression | Share of earlier history kept at each step. |
+| Prompt caching | Cache hit rate and discount on the static part of the prompt (system prompt and tool schemas). |
+| Infra | Vector DB reads, sandbox seconds, tracing per call and a fixed monthly cost. |
+| Reliability (optional) | Error rate and retries, guardrail layers (moderation, PII, validation) and evals. All off by default. |
+| ROI (optional) | Human cost per task, share of tasks the agent fully handles, and one-off build cost. |
+
+## How it works (in detail)
+
+The page is organised in layers, plus optional reliability settings and decision panels.
 
 1. **Guided discovery.** You start with business inputs, not token sliders. Pick a use case (Simple FAQ, Standard task, Deep research) and a monthly transaction volume. The use case fills in sensible technical defaults: reasoning steps, tool calls, prompt and context sizes. Open **Advanced** to override any of them.
 2. **Token and topology engine.**
@@ -71,13 +142,6 @@ A selector in the agent design panel adds calls or context on top of the base lo
 ### Input limits
 
 Every numeric field has a range (for example reasoning steps 1 to 60, tool calls 0 to 200, error rate 0 to 50%, max retries 0 to 5). A value outside the range is clamped when you leave the field, with a short note saying what it was set to. The limits are in one `LIMITS` object in the script.
-
-## How to run
-
-No build step, no dependencies, no network calls.
-
-- **Locally:** download or clone the repo and open `index.html` in any modern browser.
-- **Hosted:** it's deployed as-is with GitHub Pages from the `main` branch root.
 
 ## How to update pricing
 
