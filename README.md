@@ -6,11 +6,11 @@
 
 A single-page calculator that estimates the **Cost Per Transaction (CPT)** of a small AI agent system, and shows how much model routing, context compression and prompt caching would save. It's built for individuals and small teams running a handful of agents on one specific task, not for large platforms.
 
-> **Estimates only, not financial advice.** All prices and defaults are synthetic samples. Check your provider's current price list before you budget.
+> **Estimates only, not financial advice.** Model prices are **indicative, updated Dec 2026**, taken from each provider's public price page; every other default is an assumption. Edit them to match your provider before you budget.
 
 ## What it shows
 
-The page is organised in four layers.
+The page is organised in four layers, plus optional reliability settings and decision panels.
 
 1. **Guided discovery.** You start with business inputs, not token sliders. Pick a use case (Simple FAQ, Standard task, Deep research) and a monthly transaction volume. The use case fills in sensible technical defaults: reasoning steps, tool calls, prompt and context sizes. Open **Advanced** to override any of them.
 2. **Token and topology engine.**
@@ -21,10 +21,56 @@ The page is organised in four layers.
    - **Context compression / pruning:** the share of history kept at each step. History follows `h(k) = r · h(k−1) + new(k−1)`, so with `r < 1` it levels off instead of growing without limit.
    - **Prompt / semantic caching:** static tokens (system prompt, tool schemas) are separated from dynamic tokens. A cache discount and a cache hit rate apply to the static part only.
 4. **Infra and guardrails.**
-   - Per-transaction non-LLM costs: vector DB reads, code-execution sandbox seconds, tracing per LLM call, and a fixed monthly gateway and observability cost spread over your volume. Every value is editable.
-   - **SLA guardrails:** a rough latency estimate (time to first token plus generation speed per call) and an **accuracy-risk flag** that warns when aggressive compression or heavy use of a small model is likely to hurt a complex use case.
+   - Per-transaction non-LLM costs: vector DB reads, code-execution sandbox seconds, tracing per LLM call, and a fixed monthly gateway and observability cost. Every value is editable.
+   - **Fixed monthly cost is always charged.** It is spread across volume in the per-transaction figure, and it still shows as a fixed cost per month when volume is 0.
+   - **SLA guardrails:** a rough latency estimate (time to first token plus generation speed per call) and an **accuracy-risk flag** that warns when aggressive compression or heavy use of a small model is likely to hurt a complex use case. If the "cheap" model you picked actually costs more than the frontier model for your token mix, the flag shows **Routing increases cost** instead of a green Low-risk badge.
+5. **Reliability, guardrails and evals** (optional, **all off by default** so the headline stays simple; each adds its cost only when switched on). These describe the scenario, so they apply to baseline and optimised alike.
+   - **Retries and failures:** an error rate per LLM call and a max retry count. Each call costs `1 + e + e² + … + eᴿ` expected attempts (tokens, latency and tracing included).
+   - **Guardrail layers:** moderation, PII detection and output validation, each with its own cost per 1,000 LLM calls (defaults $0.20, $0.50, $1.00) and a small latency add.
+   - **Evals and observability:** share of transactions sampled for an eval, cost per eval, and a monthly eval platform fee (added to the fixed monthly cost).
 
-**Output:** headline CPT, monthly and annual run-rate, Baseline (frontier model only, no levers) against Optimised side by side, the amount and percentage saved, and a stacked cost breakdown (LLM input, cached input, output, infra). Every chart has a "Show as table" view. Pick USD or GBP at the top right. The theme follows your system's light or dark setting and can be toggled.
+### Models and prices
+
+The model dropdowns are grouped by tier. Prices are standard per-token API rates in USD per 1M tokens, from the providers' public price pages in December 2026 (short-prompt rates; some models cost more for very long prompts).
+
+| Tier | Model | Input | Output |
+|---|---|---|---|
+| Frontier | Claude Opus 5.5 (Anthropic) | $4.00 | $20.00 |
+| Frontier | GPT-6.3 Astra (OpenAI) | $8.00 | $40.00 |
+| Frontier | Gemini 4 Carbon (Google) | $4.00 | $20.00 |
+| Mid | Claude Sonnet 5.5 (Anthropic) | $2.00 | $10.00 |
+| Mid | GPT-6.2 Sol (OpenAI) | $2.00 | $10.00 |
+| Mid | Gemini 4 Hydrogen (Google) | $1.50 | $7.50 |
+| Cheap | Claude Haiku 5.5 (Anthropic) | $0.10 | $0.50 |
+| Cheap | GPT-6 Luna (OpenAI) | $0.10 | $0.50 |
+| Cheap | Gemini 3.5 Flash-Lite (Google) | $0.30 | $2.50 |
+
+The defaults are Claude Opus 5.5 as the frontier model and Claude Haiku 5.5 as the cheap model. Latency figures are rough per-tier assumptions, not measurements.
+
+### Reasoning pattern
+
+A selector in the agent design panel adds calls or context on top of the base loop (one LLM call per reasoning step). The amounts are **editable assumptions**: open **Pattern assumptions (editable)** under the selector to change them.
+
+| Pattern | Default assumption | Field |
+|---|---|---|
+| ReAct (default) | +1 LLM call per tool invocation | `reactPerTool` |
+| Reflection | +1 full reasoning loop (the steps run again and re-read the history) | `reflectLoops` |
+| Plan-and-execute | +1 planning call up front on the frontier model; the plan is then part of every step's input | `planCalls` |
+| RAG | +1 retrieval (vector DB read, no extra LLM call) plus 500 added input tokens of retrieved context per call | `ragReads`, `ragExtraTokens` |
+
+### Results
+
+**Output:** headline CPT, monthly and annual run-rate, Baseline (frontier model only, no levers) against Optimised side by side, the amount and percentage saved, and a stacked cost breakdown (LLM input, cached input, output, infra, guardrails and evals). Every chart has a "Show as table" view. Pick USD, GBP or EUR at the top right (it opens in USD; GBP and EUR use approximate FX rates from `PRICING.fx`). The theme follows your system's light or dark setting and can be toggled. All currency is shown with 2 decimals; small amounts also show a "per 1k transactions" figure so differences stay visible.
+
+- **Savings by lever:** what routing, compression and caching each save on their own (with their current slider settings) against the baseline, next to the combined saving. A lever that is switched off shows what it would save if switched on.
+- **Architecture Advisor:** plain-language recommendations, each with a one-line rationale: topology (single-agent vs supervisor-worker), the model-routing split, whether prompt caching is worth it, a RAG vs long-context note, and how your reasoning pattern compares with the cheapest one.
+- **ROI: agent vs human:** the human cost per task starts **blank** (placeholder "£5"), so nothing is assumed. Enter it, plus the share of tasks the agent fully handles and a one-off build cost, all in the display currency. It then shows agent vs human cost per task, net saving per month and year, and payback in months. Every task is assumed to go to the agent first; the rest are still handled by people.
+- **Sticky results bar on mobile:** on narrow screens the headline cost per transaction stays pinned at the top while you scroll the inputs.
+- **Shareable link:** the full input state is kept in the URL **hash** (for example `#useCase=standard&volume=50000&steps=6&…`), not a query string, so it works on GitHub Pages with no server config and never reaches a server. Click **Copy link** to copy it; opening the link restores the scenario. Values from a link are validated and clamped like typed values.
+
+### Input limits
+
+Every numeric field has a range (for example reasoning steps 1 to 60, tool calls 0 to 200, error rate 0 to 50%, max retries 0 to 5). A value outside the range is clamped when you leave the field, with a short note saying what it was set to. The limits are in one `LIMITS` object in the script.
 
 ## How to run
 
@@ -35,25 +81,26 @@ No build step, no dependencies, no network calls.
 
 ## How to update pricing
 
-All model prices are in one commented `PRICING` object at the top of the `<script>` in `index.html`:
+All model prices are in one commented `PRICING` object at the top of the `<script>` in `index.html`. The page shows "Indicative prices, updated Dec 2026 — edit to match your provider." next to the model pickers; update that line and `updated` when you refresh prices.
 
 ```js
 const PRICING = {
-  "fx": { "USD": 1, "GBP": 0.79 },          // display FX rate
+  "updated": "Dec 2026",
+  "fx": { "USD": 1, "GBP": 0.79, "EUR": 0.85 }, // display FX rates
   "models": {
-    "frontier": { "label": "Frontier (sample)", "tier": "frontier",
-                  "input": 5.00, "output": 25.00,        // USD per 1M tokens
-                  "latency": { "firstTokenSec": 1.1, "tokensPerSec": 65 } },
+    "claude-opus-5-5": { "label": "Claude Opus 5.5", "provider": "Anthropic", "tier": "frontier",
+                         "input": 4.00, "output": 20.00,      // USD per 1M tokens
+                         "latency": { "firstTokenSec": 1.2, "tokensPerSec": 60 } },
     ...
   },
-  "defaults": { "frontierModel": "frontier", "cheapModel": "economy" }
+  "defaults": { "frontierModel": "claude-opus-5-5", "cheapModel": "claude-haiku-5-5" }
 };
 ```
 
 - Add, remove or rename models freely. The dropdowns are built from this object.
 - `tier` (`small`, `mid` or `frontier`) feeds the accuracy-risk flag.
 - `latency` values only feed the relative-latency guardrail.
-- Use-case presets live in `USE_CASES` and infra defaults in `INFRA_DEFAULTS`, just below `PRICING`.
+- Use-case presets live in `USE_CASES`, reasoning patterns in `PATTERNS` (default assumptions in `PATTERN_DEFAULTS`), infra defaults in `INFRA_DEFAULTS` and field ranges in `LIMITS`, just below `PRICING`.
 
 ## Roadmap
 
@@ -63,7 +110,11 @@ Not built yet. Ideas for later:
 - **OpenTelemetry trace ingestion:** load real agent traces to replace the synthetic token defaults with measured ones.
 - **Live pricing sync:** pull current model prices from a maintained source, with a manual override.
 - **Node-based diagram canvas:** draw supervisors, workers and tools as a graph and cost each node.
-- **PWA and export:** offline install, plus export of scenarios to CSV, PDF or a shareable link.
+- **PWA and export:** offline install, plus export of scenarios to CSV or PDF.
+
+## Credits
+
+Built by [Vijeta Kavthekar](https://www.linkedin.com/in/vijeta-k/).
 
 ## License
 
