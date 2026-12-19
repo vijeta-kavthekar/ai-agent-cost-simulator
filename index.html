@@ -22,6 +22,7 @@
     --series-2: #f47230; /* LLM input (cached) */
     --series-3: #00b894; /* LLM output */
     --series-4: #f2a600; /* Infra */
+    --series-5: #8e5bd6; /* Guardrails & evals */
     --grid: #e6e5e1;
     --shadow: 0 1px 2px rgba(0,0,0,.05), 0 2px 10px rgba(0,0,0,.04);
   }
@@ -42,6 +43,7 @@
       --series-2: #e76624;
       --series-3: #00a888;
       --series-4: #d28e05;
+      --series-5: #a77ce8;
       --grid: #2c2c2c;
       --shadow: none;
     }
@@ -62,6 +64,7 @@
     --series-2: #e76624;
     --series-3: #00a888;
     --series-4: #d28e05;
+    --series-5: #a77ce8;
     --grid: #2c2c2c;
     --shadow: none;
   }
@@ -84,7 +87,7 @@
     display: grid; grid-template-columns: minmax(300px, 400px) 1fr; gap: 20px;
     padding: 20px 24px 40px; max-width: 1320px; margin: 0 auto;
   }
-  @media (max-width: 880px) { main { grid-template-columns: 1fr; padding: 14px; } header.top { padding: 14px; } }
+  @media (max-width: 880px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px; } header.top { padding: 14px; } }
 
   .panel {
     background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px;
@@ -188,6 +191,48 @@
   table.data { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
   table.data th, table.data td { padding: 4px 6px; border-bottom: 1px solid var(--grid); text-align: right; }
   table.data th:first-child, table.data td:first-child { text-align: left; }
+
+  /* Input limits */
+  input.clamped { border-color: var(--warn); }
+  .clamp-note { display: block; font-size: 12px; color: var(--warn); margin-top: 3px; }
+  .check-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 96px; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 8px; }
+  .check-row input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--accent); margin: 0; }
+  .check-row input[type=number] { padding: 6px 8px; }
+  .copy-status { font-size: 12px; color: var(--good); min-width: 0; }
+  .copy-fallback { width: 100%; margin-top: 6px; font-size: 12px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); color: var(--text-primary); }
+
+  /* Sticky results bar (mobile only) */
+  .sticky-bar { display: none; }
+  @media (max-width: 880px) {
+    .sticky-bar {
+      display: flex; position: sticky; top: 0; z-index: 20; align-items: baseline; justify-content: space-between; gap: 4px 12px; flex-wrap: wrap;
+      padding: 10px 14px; background: var(--surface-1); border-bottom: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.08);
+    }
+    .sticky-bar .k { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-secondary); font-weight: 600; }
+    .sticky-bar .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; margin-left: 6px; }
+    .sticky-bar .s { font-size: 12px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+    .sticky-bar a { color: var(--accent); font-size: 12px; font-weight: 600; text-decoration: none; }
+  }
+
+  /* Lever savings, advisor, ROI */
+  .bar-cell { width: 34%; }
+  .hbar { height: 8px; background: var(--surface-2); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+  .hbar > div { height: 100%; background: var(--good); }
+  .hbar.neg > div { background: var(--bad); }
+  tr.total td { font-weight: 700; }
+  tr.off td:first-child { color: var(--text-secondary); }
+  ul.advice { list-style: none; margin: 0; padding: 0; }
+  ul.advice li { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+  ul.advice li:last-child { border-bottom: 0; }
+  ul.advice .topic { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--text-secondary); font-weight: 600; }
+  ul.advice .rec { font-weight: 700; font-size: 15px; margin: 1px 0; }
+  ul.advice .why { font-size: 13px; color: var(--text-secondary); }
+  .roi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 6px; }
+  @media (max-width: 640px) { .roi-grid { grid-template-columns: 1fr 1fr; } }
+  .roi-grid .stat { padding: 10px 12px; box-shadow: none; background: var(--surface-2); }
+  .roi-grid .stat .v { font-size: 20px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 12px; align-items: end; }
+  @media (max-width: 640px) { .grid3 { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -202,9 +247,16 @@
       <option value="USD">USD $</option>
       <option value="GBP">GBP £</option>
     </select>
+    <button id="copyLink" class="icon-btn" type="button" title="Copy a link that reopens this exact scenario">🔗 Copy link</button>
     <button id="themeBtn" class="icon-btn" type="button" title="Toggle light or dark">◐ Theme</button>
+    <span class="copy-status" id="copyStatus" role="status" aria-live="polite"></span>
   </div>
 </header>
+
+<div class="sticky-bar" id="stickyBar">
+  <div><span class="k">Cost / transaction</span><span class="v" id="stickyCpt">–</span></div>
+  <div class="s"><span id="stickySub"></span> · <a href="#results">Results ↓</a></div>
+</div>
 
 <main>
   <!-- ============ INPUTS ============ -->
@@ -216,7 +268,7 @@
         <span class="hint" id="useCaseHint"></span>
       </label>
       <label class="field"><span>Monthly transactions <span class="hint">(one user request handled end to end)</span></span>
-        <input type="number" id="volume" min="0" step="1000" value="50000">
+        <input type="number" id="volume" step="1000" value="50000">
       </label>
     </div>
 
@@ -228,6 +280,10 @@
         <button type="button" data-topo="supervisor" aria-pressed="false">Supervisor + Workers</button>
       </div>
       <p class="hint" id="topoHint" style="margin:6px 0 10px"></p>
+      <label class="field"><span>Reasoning pattern</span>
+        <select id="pattern"></select>
+        <span class="hint" id="patternHint"></span>
+      </label>
       <div class="grid2">
         <label class="field"><span>Frontier model</span><select id="frontierModel"></select><span class="hint" id="frontierPrice"></span></label>
         <label class="field"><span>Cheap / worker model</span><select id="cheapModel"></select><span class="hint" id="cheapPrice"></span></label>
@@ -236,18 +292,18 @@
       <details id="advanced">
         <summary>Advanced: override token and step defaults</summary>
         <div class="grid2">
-          <label class="field"><span>Reasoning steps</span><input type="number" id="steps" min="1" max="60" step="1"></label>
-          <label class="field"><span>Tool calls</span><input type="number" id="tools" min="0" max="200" step="1"></label>
-          <label class="field"><span>System prompt tokens</span><input type="number" id="sysTokens" min="0" step="100"></label>
-          <label class="field"><span>Tool schema tokens</span><input type="number" id="schemaTokens" min="0" step="100"></label>
-          <label class="field"><span>User input tokens</span><input type="number" id="userTokens" min="0" step="50"></label>
-          <label class="field"><span>Retrieved context tokens</span><input type="number" id="ragTokens" min="0" step="250"></label>
-          <label class="field"><span>Output tokens / step</span><input type="number" id="outTokens" min="0" step="50"></label>
-          <label class="field"><span>Tokens per tool result</span><input type="number" id="toolTokens" min="0" step="100"></label>
+          <label class="field"><span>Reasoning steps</span><input type="number" id="steps" step="1"></label>
+          <label class="field"><span>Tool calls</span><input type="number" id="tools" step="1"></label>
+          <label class="field"><span>System prompt tokens</span><input type="number" id="sysTokens" step="100"></label>
+          <label class="field"><span>Tool schema tokens</span><input type="number" id="schemaTokens" step="100"></label>
+          <label class="field"><span>User input tokens</span><input type="number" id="userTokens" step="50"></label>
+          <label class="field"><span>Retrieved context tokens</span><input type="number" id="ragTokens" step="250"></label>
+          <label class="field"><span>Output tokens / step</span><input type="number" id="outTokens" step="50"></label>
+          <label class="field"><span>Tokens per tool result</span><input type="number" id="toolTokens" step="100"></label>
         </div>
         <div class="grid2" id="supAdvanced">
-          <label class="field"><span>Delegation brief tokens</span><input type="number" id="briefTokens" min="0" step="50"></label>
-          <label class="field"><span>Worker summary tokens</span><input type="number" id="summaryTokens" min="0" step="50"></label>
+          <label class="field"><span>Delegation brief tokens</span><input type="number" id="briefTokens" step="50"></label>
+          <label class="field"><span>Worker summary tokens</span><input type="number" id="summaryTokens" step="50"></label>
         </div>
         <button type="button" class="icon-btn" id="resetDefaults">Reset to use-case defaults</button>
       </details>
@@ -289,19 +345,57 @@
     <div class="panel">
       <h2><span class="layer">4</span>Infra overhead (non-LLM)</h2>
       <div class="grid2">
-        <label class="field"><span>Vector DB reads / txn</span><input type="number" id="vecReads" min="0" step="1"></label>
-        <label class="field"><span>Cost per 1k reads <span class="hint cur"></span></span><input type="number" id="vecCost" min="0" step="0.01"></label>
-        <label class="field"><span>Sandbox secs / txn</span><input type="number" id="sandboxSecs" min="0" step="1"></label>
-        <label class="field"><span>Cost per sandbox sec <span class="hint cur"></span></span><input type="number" id="sandboxCost" min="0" step="0.0001"></label>
-        <label class="field"><span>Gateway + observability / month <span class="hint cur"></span></span><input type="number" id="fixedMonthly" min="0" step="10"></label>
-        <label class="field"><span>Per 1k LLM calls (tracing) <span class="hint cur"></span></span><input type="number" id="perCallCost" min="0" step="0.01"></label>
+        <label class="field"><span>Vector DB reads / txn</span><input type="number" id="vecReads" step="1"></label>
+        <label class="field"><span>Cost per 1k reads <span class="hint cur"></span></span><input type="number" id="vecCost" step="0.01"></label>
+        <label class="field"><span>Sandbox secs / txn</span><input type="number" id="sandboxSecs" step="1"></label>
+        <label class="field"><span>Cost per sandbox sec <span class="hint cur"></span></span><input type="number" id="sandboxCost" step="0.0001"></label>
+        <label class="field"><span>Gateway + observability / month <span class="hint cur"></span></span><input type="number" id="fixedMonthly" step="10"></label>
+        <label class="field"><span>Per 1k LLM calls (tracing) <span class="hint cur"></span></span><input type="number" id="perCallCost" step="0.01"></label>
       </div>
-      <p class="note">Infra costs are entered in USD and converted for display. The fixed monthly cost is spread across your transaction volume.</p>
+      <p class="note">Infra costs are entered in USD and converted for display. The fixed monthly cost is always charged, even at zero volume; per transaction it is spread across your volume.</p>
+    </div>
+
+    <div class="panel">
+      <h2><span class="layer">5</span>Reliability, guardrails and evals <span class="hint">(optional)</span></h2>
+
+      <div class="lever off" id="lv-retry">
+        <div class="lever-head"><strong>Retries and failures</strong>
+          <label class="switch"><input type="checkbox" id="retryOn" aria-label="Retry modelling on"><span></span></label></div>
+        <div class="lever-body">
+          <div class="hint">Failed LLM calls (errors, timeouts, invalid output) are retried with the same input.</div>
+          <div class="grid2">
+            <label class="field"><span>Error rate per call (%)</span><input type="number" id="errorRate" step="1" value="5"></label>
+            <label class="field"><span>Max retries</span><input type="number" id="maxRetries" step="1" value="2"></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="lever" id="lv-guard">
+        <div class="lever-head"><strong>Guardrail layers</strong><span class="hint">cost per 1k LLM calls (USD)</span></div>
+        <div class="lever-body">
+          <label class="check-row"><input type="checkbox" id="modOn"><span>Moderation</span><input type="number" id="modCost" step="0.05" value="0.20" aria-label="Moderation cost per 1k calls"></label>
+          <label class="check-row"><input type="checkbox" id="piiOn"><span>PII detection / redaction</span><input type="number" id="piiCost" step="0.05" value="0.50" aria-label="PII cost per 1k calls"></label>
+          <label class="check-row"><input type="checkbox" id="valOn"><span>Output validation</span><input type="number" id="valCost" step="0.05" value="1.00" aria-label="Output validation cost per 1k calls"></label>
+        </div>
+      </div>
+
+      <div class="lever off" id="lv-eval">
+        <div class="lever-head"><strong>Evals and observability</strong>
+          <label class="switch"><input type="checkbox" id="evalOn" aria-label="Eval cost on"><span></span></label></div>
+        <div class="lever-body">
+          <div class="hint">Score a sample of transactions with an eval (for example an LLM judge), plus any monthly eval platform fee.</div>
+          <div class="grid3">
+            <label class="field"><span>Sampled (%)</span><input type="number" id="evalRate" step="1" value="10"></label>
+            <label class="field"><span>Cost per eval <span class="hint cur"></span></span><input type="number" id="evalCost" step="0.01" value="0.02"></label>
+            <label class="field"><span>Platform / month <span class="hint cur"></span></span><input type="number" id="evalMonthly" step="10" value="50"></label>
+          </div>
+        </div>
+      </div>
     </div>
   </section>
 
   <!-- ============ OUTPUTS ============ -->
-  <section aria-label="Results" aria-live="polite">
+  <section aria-label="Results" id="results">
     <div class="hero">
       <div class="stat main">
         <div class="k">Cost per transaction (optimised)</div>
@@ -320,7 +414,30 @@
       </div>
     </div>
 
-    <div class="savings-banner" id="savings"></div>
+    <div class="savings-banner" id="savings" aria-live="polite"></div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2><span class="layer">3</span>Savings by lever</h2>
+      <p class="note" style="margin-top:-6px">What each lever saves on its own against the baseline, with its current slider settings. Levers overlap (compression shrinks the tokens routing and caching discount), so the combined saving is less than the sum.</p>
+      <table class="data" id="leverTable"></table>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>Architecture Advisor</h2>
+      <p class="note" style="margin-top:-6px">Plain-language recommendations from your current inputs. Rules of thumb, not guarantees.</p>
+      <ul class="advice" id="advice"></ul>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2>ROI: agent vs human</h2>
+      <div class="grid3">
+        <label class="field"><span>Human cost per task <span class="hint cur"></span></span><input type="number" id="humanCost" step="0.5" value="5"></label>
+        <label class="field"><span>Tasks the agent fully handles (%)</span><input type="number" id="automationRate" step="5" value="80"></label>
+        <label class="field"><span>One-off build cost <span class="hint cur"></span></span><input type="number" id="buildCost" step="1000" value="20000"></label>
+      </div>
+      <div class="roi-grid" id="roiGrid"></div>
+      <p class="note" id="roiNote"></p>
+    </div>
 
     <div class="compare">
       <div class="panel col">
@@ -388,18 +505,19 @@
 
 <footer>
   Estimates only, not financial advice. All prices and defaults are synthetic samples; check your provider's current price list before you budget.
-  Runs entirely in your browser, with no network calls.
+  Runs entirely in your browser, with no network calls. Shared links carry the scenario in the URL after #, which browsers don't send to the server.
 </footer>
 
 <script>
 /* =====================================================================
    PRICING — the only place prices live. Edit freely.
    - Prices are USD per 1,000,000 tokens (input / output).
-   - cachedInputMultiplier is not used directly; the cache discount slider
-     in the UI decides how much cheaper a cached static token is.
+   - The cache discount slider in the UI decides how much cheaper a cached
+     static token is.
    - latency: firstTokenSec = time to first token; tokensPerSec = output speed.
      Used only for the relative-latency guardrail.
-   - tier: "small" | "mid" | "frontier". Used by the accuracy-risk flag.
+   - tier: "small" | "mid" | "frontier". Used by the accuracy-risk flag and
+     the Architecture Advisor.
    - fx.GBP: USD -> GBP display rate (sample).
    All values below are SYNTHETIC SAMPLES, not any vendor's real prices.
    ===================================================================== */
@@ -442,19 +560,51 @@ const USE_CASES = {
   }
 };
 
+/* Reasoning patterns: how the agent loop is shaped. ReAct is the plain loop. */
+const PATTERNS = {
+  react:      { label: "ReAct (reason + act loop)",
+                hint: "Think, call a tool, read the result, repeat. The plain loop the use-case defaults describe." },
+  reflection: { label: "Reflection (draft, critique, revise)",
+                hint: "After the loop, the agent critiques and revises its answer: 2 extra calls per review round (2 rounds at 10+ steps), each re-reading the history." },
+  plan:       { label: "Plan-and-execute",
+                hint: "A frontier planner writes the plan once. Executor steps see the plan plus compact results (about 60% of history kept), then a frontier call writes the final answer." },
+  rag:        { label: "RAG (retrieve, then answer)",
+                hint: "Retrieval does most of the work: about half the reasoning steps and tool calls, but 1.5× retrieved context and 2× vector DB reads." }
+};
+
 /* Infra defaults (USD). Editable in the UI. */
 const INFRA_DEFAULTS = { vecCost: 0.40, sandboxCost: 0.0001, fixedMonthly: 150, perCallCost: 0.05 };
+
+/* Limits for every numeric field: [min, max, integer?]. Values outside are clamped
+   (on blur in the UI, and always when read), including values from a shared link. */
+const LIMITS = {
+  volume: [0, 100000000, true],
+  steps: [1, 60, true], tools: [0, 200, true],
+  sysTokens: [0, 100000, true], schemaTokens: [0, 100000, true], userTokens: [0, 100000, true],
+  ragTokens: [0, 1000000, true], outTokens: [0, 32000, true], toolTokens: [0, 100000, true],
+  briefTokens: [0, 20000, true], summaryTokens: [0, 20000, true],
+  vecReads: [0, 1000, true], vecCost: [0, 100], sandboxSecs: [0, 3600], sandboxCost: [0, 1],
+  fixedMonthly: [0, 1000000], perCallCost: [0, 100],
+  errorRate: [0, 50], maxRetries: [0, 5, true],
+  modCost: [0, 100], piiCost: [0, 100], valCost: [0, 100],
+  evalRate: [0, 100], evalCost: [0, 100], evalMonthly: [0, 1000000],
+  humanCost: [0, 100000], automationRate: [0, 100], buildCost: [0, 100000000]
+};
+const SLIDERS = ["routingPct", "retention", "cacheDiscount", "cacheHit"];
+const CHECKS = ["routingOn", "compressOn", "cacheOn", "retryOn", "modOn", "piiOn", "valOn", "evalOn"];
+const SELECTS = ["useCase", "pattern", "frontierModel", "cheapModel", "currency"];
 
 const TECH_FIELDS = ["steps","tools","sysTokens","schemaTokens","userTokens","ragTokens","outTokens","toolTokens","briefTokens","summaryTokens"];
 const $ = id => document.getElementById(id);
 
 /* ---------------------------------------------------------------------
    ENGINE
-   Every LLM call is one record: { role, model, staticIn, dynamicIn, out }.
+   Every LLM call is one record: { role, staticIn, dynamicIn, out }.
    Costs are computed from the list of calls so nothing is "just multiplied".
+   Roles "supervisor" and "planner" always run on the frontier model.
    --------------------------------------------------------------------- */
 
-/* Runs a compounding agent loop and returns its calls.
+/* Runs a compounding agent loop and returns its calls and final history.
    Step k input = static (system + schemas) + task context + history,
    where history = outputs and tool results of steps 1..k-1.
    With compression, older history is summarised to `retention` of its size
@@ -467,18 +617,50 @@ function runLoop({ steps, staticTok, taskTok, outTok, toolTokPerStep, retention,
     calls.push({ role, staticIn: staticTok, dynamicIn: taskTok + history, out: outTok });
     history = history * retention + outTok + toolTokPerStep;
   }
-  return calls;
+  return { calls, history };
 }
 
-/* Builds the full call list for one transaction. */
+/* The reasoning pattern reshapes the inputs before the loop is built.
+   RAG: fewer loops, more retrieved context and retrieval reads. */
+function effective(p) {
+  if (p.pattern !== "rag") return p;
+  return { ...p, steps: Math.max(1, Math.ceil(p.steps * 0.5)), tools: Math.ceil(p.tools * 0.5),
+    ragTokens: p.ragTokens * 1.5, vecReads: p.vecReads * 2 };
+}
+const reflectRounds = p => p.steps >= 10 ? 2 : 1;
+const planTokens = p => 100 + 60 * p.steps;
+
+/* Builds the full call list for one transaction (p already passed through effective()). */
 function buildCalls(p, opt) {
   const r = opt.compress ? p.retention : 1;
   const staticTok = p.sysTokens + p.schemaTokens;
   const toolPerStep = p.steps > 0 ? (p.tools * p.toolTokens) / p.steps : 0;
+  const task = p.userTokens + p.ragTokens;
 
   if (p.topology === "single") {
-    return runLoop({ steps: p.steps, staticTok, taskTok: p.userTokens + p.ragTokens,
-      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: r, role: "agent" });
+    const calls = [];
+    if (p.pattern === "plan") {
+      const plan = planTokens(p);
+      calls.push({ role: "planner", staticIn: staticTok, dynamicIn: task, out: plan });
+      const loop = runLoop({ steps: p.steps, staticTok, taskTok: task + plan, outTok: p.outTokens,
+        toolTokPerStep: toolPerStep, retention: r * 0.6, role: "agent" });
+      calls.push(...loop.calls);
+      calls.push({ role: "planner", staticIn: staticTok, dynamicIn: task + plan + loop.history, out: p.outTokens });
+      return calls;
+    }
+    const loop = runLoop({ steps: p.steps, staticTok, taskTok: task, outTok: p.outTokens,
+      toolTokPerStep: toolPerStep, retention: r, role: "agent" });
+    calls.push(...loop.calls);
+    if (p.pattern === "reflection") {
+      let h = loop.history;
+      for (let i = 0; i < reflectRounds(p); i++) {
+        calls.push({ role: "agent", staticIn: staticTok, dynamicIn: task + h, out: p.outTokens });       // critique
+        h = h * r + p.outTokens;
+        calls.push({ role: "agent", staticIn: staticTok, dynamicIn: task + h, out: p.outTokens * 1.5 }); // revise
+        h = h * r + p.outTokens * 1.5;
+      }
+    }
+    return calls;
   }
 
   /* Supervisor + Workers.
@@ -488,14 +670,17 @@ function buildCalls(p, opt) {
      - Each worker starts with a FRESH, smaller context: a worker prompt (half the
        system prompt), only the tool schemas it needs, the delegation brief and a
        share of the retrieved context. Its history resets per sub-task.
-     Orchestration overhead = the extra supervisor calls + briefs + summaries. */
+     Orchestration overhead = the extra supervisor calls + briefs + summaries.
+     Plan-and-execute: the plan is longer and workers keep compact history.
+     Reflection: the supervisor critiques and revises the final answer. */
   const D = Math.max(1, Math.ceil(p.steps / 3));
   const calls = [];
   const supStatic = p.sysTokens;                         // supervisor sees no tool schemas
+  const planOut = p.pattern === "plan" ? planTokens(p) : p.briefTokens * D * 0.5 + 150;
+  const workerR = p.pattern === "plan" ? r * 0.6 : r;
   let supHistory = 0;
-  // plan
-  calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens, out: p.briefTokens * D * 0.5 + 150 });
-  supHistory += p.briefTokens * D * 0.5 + 150;
+  calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens, out: planOut });
+  supHistory += planOut;
   let remaining = p.steps;
   for (let d = 0; d < D; d++) {
     const s = Math.ceil(remaining / (D - d));
@@ -503,53 +688,93 @@ function buildCalls(p, opt) {
     const workerStatic = Math.round(p.sysTokens * 0.5 + p.schemaTokens);
     const workerTask = p.briefTokens + p.ragTokens / D;
     calls.push(...runLoop({ steps: s, staticTok: workerStatic, taskTok: workerTask,
-      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: r, role: "worker" }));
+      outTok: p.outTokens, toolTokPerStep: toolPerStep, retention: workerR, role: "worker" }).calls);
     // supervisor reads the summary and decides what is next
     supHistory = supHistory * r + p.summaryTokens;
     calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: d === D - 1 ? p.outTokens : p.briefTokens });
-    supHistory += d === D - 1 ? 0 : p.briefTokens;
+    supHistory += d === D - 1 ? p.outTokens : p.briefTokens;
+  }
+  if (p.pattern === "reflection") {
+    for (let i = 0; i < reflectRounds(p); i++) {
+      calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: p.outTokens });
+      supHistory = supHistory * r + p.outTokens;
+      calls.push({ role: "supervisor", staticIn: supStatic, dynamicIn: p.userTokens + supHistory, out: p.outTokens * 1.5 });
+      supHistory = supHistory * r + p.outTokens * 1.5;
+    }
   }
   return calls;
 }
 
+/* Expected attempts per call with retries: 1 + e + e^2 + ... + e^R. */
+function retryFactor(p) {
+  if (!p.retryOn) return 1;
+  let f = 0;
+  for (let i = 0; i <= p.maxRetries; i++) f += Math.pow(p.errorRate, i);
+  return f;
+}
+function guardPerCall(p) { return ((p.modOn ? p.modCost : 0) + (p.piiOn ? p.piiCost : 0) + (p.valOn ? p.valCost : 0)) / 1000; }
+function guardLayers(p) { return (p.modOn ? 1 : 0) + (p.piiOn ? 1 : 0) + (p.valOn ? 1 : 0); }
+
 /* Prices a call list. In "baseline" every call uses the frontier model, no caching.
    In "optimised", routing sends a share of calls to the cheap model (blended price):
-   - single-agent: the share applies to all calls;
-   - supervisor+workers: the supervisor stays on frontier, the share applies to workers. */
+   - single-agent: the share applies to agent calls (planner calls stay on frontier);
+   - supervisor+workers: the supervisor stays on frontier, the share applies to workers.
+   Retries, guardrails and evals are properties of the scenario, so they apply to
+   baseline and optimised alike. */
 function priceCalls(calls, p, opt) {
   const F = PRICING.models[p.frontierModel], C = PRICING.models[p.cheapModel];
   const share = opt.routing ? p.routingPct : 0;
   const hit = opt.cache ? p.cacheHit : 0;            // share of static tokens served from cache
+  const f = retryFactor(p);
   let inUncached = 0, inCached = 0, out = 0, tokIn = 0, tokOut = 0, latency = 0;
   for (const c of calls) {
-    const s = c.role === "supervisor" ? 0 : share;
+    const s = (c.role === "supervisor" || c.role === "planner") ? 0 : share;
     const inPrice = (s * C.input + (1 - s) * F.input) / 1e6;
     const outPrice = (s * C.output + (1 - s) * F.output) / 1e6;
     const staticCost = c.staticIn * inPrice;
-    inCached += staticCost * hit * (1 - p.cacheDiscount);
-    inUncached += staticCost * (1 - hit) + c.dynamicIn * inPrice;
-    out += c.out * outPrice;
-    tokIn += c.staticIn + c.dynamicIn; tokOut += c.out;
+    inCached += f * staticCost * hit * (1 - p.cacheDiscount);
+    inUncached += f * (staticCost * (1 - hit) + c.dynamicIn * inPrice);
+    out += f * c.out * outPrice;
+    tokIn += f * (c.staticIn + c.dynamicIn); tokOut += f * c.out;
     // latency: first-token + generation, blended by share; caching trims prefill a little
     const lat = m => m.latency.firstTokenSec * (opt.cache ? 0.85 : 1) + c.out / m.latency.tokensPerSec + (c.staticIn + c.dynamicIn) / 20000;
-    latency += s * lat(C) + (1 - s) * lat(F);
+    latency += f * (s * lat(C) + (1 - s) * lat(F) + 0.05 * guardLayers(p));
   }
-  // infra
+  const nCalls = calls.length * f;
+  // infra: per-transaction costs plus the fixed monthly cost spread over volume
+  const fixedInfra = p.fixedMonthly;
+  const fixedEval = p.evalOn ? p.evalMonthly : 0;
+  const share0 = v => p.volume > 0 ? v / p.volume : 0;
   const infra = p.vecReads * p.vecCost / 1000
               + p.sandboxSecs * p.sandboxCost
-              + calls.length * p.perCallCost / 1000
-              + (p.volume > 0 ? p.fixedMonthly / p.volume : 0);
-  const total = inUncached + inCached + out + infra;
-  return { inUncached, inCached, out, infra, total, tokIn, tokOut, calls: calls.length, latency, perCall: calls.map(c => c.staticIn + c.dynamicIn) };
+              + nCalls * p.perCallCost / 1000
+              + share0(fixedInfra);
+  const guardrails = nCalls * guardPerCall(p);
+  const evals = (p.evalOn ? p.evalRate * p.evalCost : 0) + share0(fixedEval);
+  const guard = guardrails + evals;
+  const total = inUncached + inCached + out + infra + guard;
+  const fixedMonthly = fixedInfra + fixedEval;
+  return { inUncached, inCached, out, infra, guard, guardrails, evals, total, fixedMonthly,
+    variable: total - share0(fixedMonthly), tokIn, tokOut, calls: nCalls, latency,
+    perCall: calls.map(c => c.staticIn + c.dynamicIn) };
 }
+/* Monthly cost: variable cost x volume, plus the fixed monthly cost (always charged). */
+const monthlyCost = (r, vol) => r.variable * vol + r.fixedMonthly;
+const llmCost = r => r.inUncached + r.inCached + r.out;
 
+const NO_LEVERS = { routing: false, compress: false, cache: false };
+const leversOf = p => ({ routing: p.routingOn, compress: p.compressOn, cache: p.cacheOn });
+function runScenario(p, levers) { const q = effective(p); return priceCalls(buildCalls(q, levers), q, levers); }
 function simulate(p, topologyOverride) {
   const q = topologyOverride ? { ...p, topology: topologyOverride } : p;
-  const none = { routing: false, compress: false, cache: false };
-  const levers = { routing: p.routingOn, compress: p.compressOn, cache: p.cacheOn };
-  const baseCalls = buildCalls(q, none);
-  const optCalls = buildCalls(q, levers);
-  return { base: priceCalls(baseCalls, q, none), opt: priceCalls(optCalls, q, levers) };
+  return { base: runScenario(q, NO_LEVERS), opt: runScenario(q, leversOf(q)) };
+}
+
+/* Is the "cheap" model actually cheaper for this token mix? Prices the baseline
+   call list with every call on each model and compares the LLM cost. */
+function cheapCostsMore(p) {
+  if (p.cheapModel === p.frontierModel) return false;
+  return llmCost(runScenario({ ...p, frontierModel: p.cheapModel }, NO_LEVERS)) > llmCost(runScenario(p, NO_LEVERS)) + 1e-12;
 }
 
 /* Accuracy-risk heuristic: complexity vs. how hard the levers are pushed. */
@@ -558,41 +783,174 @@ function accuracyRisk(p) {
   const cheap = PRICING.models[p.cheapModel], front = PRICING.models[p.frontierModel];
   const reasons = []; let score = 0;
   const share = p.routingOn ? p.routingPct : 0;
+  const costWarning = share > 0 && cheapCostsMore(p);
+  if (costWarning) reasons.push(`Routing increases cost: ${cheap.label} is more expensive than ${front.label} for this token mix, so sending ${pct(share)} of ${p.topology === "supervisor" ? "worker " : ""}calls to it raises the bill. Pick a cheaper model for the cheap slot, or turn routing off.`);
   if (p.compressOn) {
     if (p.retention < 0.3) { score += 1 + uc.complexity; reasons.push(`Very aggressive compression (${pct(p.retention)} kept) can drop facts the agent needs later.`); }
     else if (p.retention < 0.5 && uc.complexity >= 1) { score += uc.complexity; reasons.push(`Compression below 50% on a ${uc.complexity === 2 ? "deep research" : "multi-step"} task risks losing earlier tool results.`); }
   }
   if (share > 0) {
     const plannerSafe = p.topology === "supervisor";
-    if (cheap.tier === "small" && uc.complexity === 2 && share > (plannerSafe ? 0.85 : 0.5)) { score += 2; reasons.push(`${pct(share)} of ${plannerSafe ? "worker" : ""} calls on a small model for deep research is likely to hurt answer quality.`); }
+    if (cheap.tier === "small" && uc.complexity === 2 && share > (plannerSafe ? 0.85 : 0.5)) { score += 2; reasons.push(`${pct(share)} of ${plannerSafe ? "worker " : ""}calls on a small model for deep research is likely to hurt answer quality.`); }
     else if (cheap.tier === "small" && uc.complexity === 1 && share > (plannerSafe ? 0.95 : 0.8)) { score += 1; reasons.push(`Almost all calls on a small model for a multi-step task. Test it on real cases first.`); }
   }
   if (front.tier !== "frontier" && uc.complexity === 2) { score += 1; reasons.push(`The "frontier" slot is a ${front.tier}-tier model; complex planning may suffer.`); }
   if (p.topology === "supervisor" && uc.complexity >= 1 && score > 0) { score -= 1; reasons.push("Mitigation: a frontier supervisor still does the planning and checks worker output."); }
   const level = score >= 3 ? "High" : score >= 1 ? "Medium" : "Low";
   if (!reasons.length) reasons.push("Levers are within a range that usually holds quality for this use case.");
-  return { level, reasons };
+  return { level, reasons, costWarning };
+}
+
+/* Architecture Advisor: plain-language recommendations, one-line rationale each. */
+function advise(p, sim) {
+  const uc = USE_CASES[p.useCase], cx = uc.complexity;
+  const F = PRICING.models[p.frontierModel], C = PRICING.models[p.cheapModel];
+  const q = effective(p);
+  const items = [];
+
+  // 1. Topology
+  const s1 = simulate(p, "single").opt.total, s2 = simulate(p, "supervisor").opt.total;
+  const rel = (a, b) => b > 0 ? pct(Math.abs(a - b) / b) : "0%";
+  if (q.steps <= 4) items.push({ topic: "Topology", rec: "Single-agent loop",
+    why: `Only ${q.steps} reasoning step${q.steps === 1 ? "" : "s"}: a supervisor's planning and review calls cost more than the context they save (${k1(s1)} vs ${k1(s2)} per 1k transactions).` });
+  else if (s2 < s1) items.push({ topic: "Topology", rec: "Supervisor + Workers",
+    why: `With ${q.steps} steps, workers with fresh contexts re-read far fewer tokens: ${k1(s2)} vs ${k1(s1)} per 1k transactions for a single loop (${rel(s2, s1)} less).` });
+  else if (q.steps >= 10 || cx === 2) items.push({ topic: "Topology", rec: "Supervisor + Workers, if quality matters more than cost",
+    why: `It costs ${rel(s2, s1)} more here (${k1(s2)} vs ${k1(s1)} per 1k transactions), but long tasks tend to hold quality better when each worker sees a short, focused context.` });
+  else items.push({ topic: "Topology", rec: "Single-agent loop",
+    why: `Cheaper at this size (${k1(s1)} vs ${k1(s2)} per 1k transactions for Supervisor + Workers) and simpler to debug.` });
+
+  // 2. Model routing split
+  if (p.cheapModel === p.frontierModel) items.push({ topic: "Model routing", rec: "Pick a different cheap model",
+    why: `Both slots are ${F.label}, so routing can't save anything.` });
+  else if (cheapCostsMore(p)) items.push({ topic: "Model routing", rec: "Send 0% to the current \"cheap\" model",
+    why: `${C.label} costs more than ${F.label} for this token mix, so routing raises cost; choose a lower-priced model for the cheap slot.` });
+  else {
+    const sup = p.topology === "supervisor";
+    let share = sup ? [0.9, 0.8, 0.7][cx] : [0.8, 0.6, 0.4][cx];
+    if (C.tier !== "small") share = Math.min(0.95, share + 0.1);
+    const r = runScenario({ ...p, routingPct: share }, { routing: true, compress: p.compressOn, cache: p.cacheOn });
+    items.push({ topic: "Model routing", rec: `${pct(share)} of ${sup ? "worker " : ""}calls to ${C.label}, ${pct(1 - share)} on ${F.label}`,
+      why: `${cx === 0 ? "Simple lookups" : cx === 1 ? "Routine multi-step tasks" : "Deep research tasks"} usually hold quality at this split on a ${C.tier}-tier model${sup ? " while the frontier supervisor plans" : ""}; with your other levers that comes to ${per1k(r.total)}.` });
+  }
+
+  // 3. Caching
+  const staticTok = q.sysTokens + q.schemaTokens;
+  const cacheOnly = runScenario(p, { routing: false, compress: false, cache: true });
+  const cacheSave = sim.base.total - cacheOnly.total;
+  const cacheShare = sim.base.total > 0 ? cacheSave / sim.base.total : 0;
+  if (staticTok < 1024) items.push({ topic: "Prompt caching", rec: "Probably not worth it",
+    why: `The static prefix is only ${num(staticTok)} tokens; many providers only cache prompts of about 1,024 tokens or more, and the saving would be small.` });
+  else if (cacheShare >= 0.05) items.push({ topic: "Prompt caching", rec: "Yes, turn it on",
+    why: `The ${num(staticTok)}-token system prompt and tool schemas are re-sent on every call; caching alone saves ${pct(cacheShare)} (${money(cacheSave * p.volume)} a month).` });
+  else items.push({ topic: "Prompt caching", rec: "Optional, low impact",
+    why: `It saves only ${pct(cacheShare)} because growing history, not the static prompt, dominates input; compression will do more.` });
+
+  // 4. RAG vs long context
+  const rag = q.ragTokens, n = sim.opt.calls;
+  if (rag >= 30000) items.push({ topic: "RAG vs long context", rec: "Use RAG with a tight top-k, not one long context",
+    why: `${num(rag)} context tokens are re-read on every one of ~${fmtCalls(n)} calls; retrieving fewer, better-ranked chunks per step is cheaper and keeps the model focused.` });
+  else if (rag <= 4000 && q.steps <= 3) items.push({ topic: "RAG vs long context", rec: "Long context is fine",
+    why: `The context is small (${num(rag)} tokens) and the loop is short, so a retrieval pipeline would add more infra than it saves.` });
+  else items.push({ topic: "RAG vs long context", rec: "RAG with a modest top-k",
+    why: `${num(rag)} retrieved tokens × ~${fmtCalls(n)} calls is about ${num(rag * n)} input tokens per transaction; keep retrieval narrow, and cache documents that repeat.` });
+
+  // 5. Reasoning pattern
+  const totals = Object.keys(PATTERNS).map(k => [k, runScenario({ ...p, pattern: k }, leversOf(p)).total]);
+  const [bestK, bestV] = totals.reduce((a, b) => b[1] < a[1] ? b : a);
+  const curV = totals.find(t => t[0] === p.pattern)[1];
+  const tradeoff = { react: "a good default for tool-driven tasks", reflection: "worth it where a wrong answer is expensive", plan: "keeps long tasks on track and lets executor steps run on the cheap model", rag: "best when answers live in documents rather than in tool calls" }[p.pattern];
+  items.push({ topic: "Reasoning pattern", rec: `${PATTERNS[p.pattern].label}: ${per1k(curV)}`,
+    why: bestK === p.pattern ? `The cheapest of the four patterns for these inputs, and ${tradeoff}.`
+      : `${tradeoff[0].toUpperCase() + tradeoff.slice(1)}; ${PATTERNS[bestK].label} would be cheapest at ${per1k(bestV)} (${rel(bestV, curV)} less).` });
+  return items;
 }
 
 /* ---------------------------------------------------------------------
-   FORMATTING
+   FORMATTING — all currency is shown with exactly 2 decimals.
    --------------------------------------------------------------------- */
 function cur() { return $("currency").value; }
 function fx(v) { return v * PRICING.fx[cur()]; }
-function money(v, digits) {
-  const x = fx(v);
-  let d = digits;
-  if (d === undefined) d = Math.abs(x) >= 100 ? 0 : Math.abs(x) >= 1 ? 2 : Math.abs(x) >= 0.01 ? 4 : 5;
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: cur(), minimumFractionDigits: d, maximumFractionDigits: d }).format(x);
+function money(v) {
+  let x = fx(v);
+  if (Math.abs(x) < 0.005) x = 0;                    // never show "-$0.00"
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: cur(), minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(x);
 }
 function compactMoney(v) {
   const x = fx(v);
-  if (Math.abs(x) < 1000) return money(v);
-  return new Intl.NumberFormat(undefined, { style: "currency", currency: cur(), notation: "compact", maximumFractionDigits: 1 }).format(x);
+  if (Math.abs(x) < 10000) return money(v);
+  return new Intl.NumberFormat(undefined, { style: "currency", currency: cur(), notation: "compact", minimumFractionDigits: 0, maximumFractionDigits: 1 }).format(x);
 }
+function k1(v) { return money(v * 1000); }
+function per1k(v) { return `${money(v * 1000)} per 1k transactions`; }
 function num(v) { return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(v); }
+function fmtCalls(v) { return new Intl.NumberFormat(undefined, { maximumFractionDigits: Number.isInteger(v) ? 0 : 1 }).format(v); }
 function pct(v) { return Math.round(v * 100) + "%"; }
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+
+/* ---------------------------------------------------------------------
+   INPUT LIMITS
+   --------------------------------------------------------------------- */
+function clampValue(id, raw) {
+  const [min, max, int] = LIMITS[id];
+  let v = parseFloat(raw);
+  if (!isFinite(v)) v = min;
+  if (int) v = Math.round(v);
+  return Math.min(max, Math.max(min, v));
+}
+/* Writes the clamped value back to the field and says what happened. */
+function enforceLimit(el) {
+  const id = el.id, [min, max] = LIMITS[id];
+  const raw = el.value, v = clampValue(id, raw);
+  const note = el.parentElement.querySelector(".clamp-note");
+  if (note) note.remove();
+  el.classList.remove("clamped");
+  if (raw === "" || parseFloat(raw) !== v) {
+    el.value = v;
+    el.classList.add("clamped");
+    const span = document.createElement("span");
+    span.className = "clamp-note";
+    span.textContent = `Allowed range is ${num(min)} to ${num(max)}; set to ${num(v)}.`;
+    el.insertAdjacentElement("afterend", span);
+    setTimeout(() => { el.classList.remove("clamped"); span.remove(); }, 4000);
+  }
+}
+
+/* ---------------------------------------------------------------------
+   SHAREABLE STATE (URL hash)
+   --------------------------------------------------------------------- */
+function stateString() {
+  const s = new URLSearchParams();
+  SELECTS.forEach(id => s.set(id, $(id).value));
+  s.set("topology", topology);
+  Object.keys(LIMITS).forEach(id => s.set(id, String(clampValue(id, $(id).value))));
+  SLIDERS.forEach(id => s.set(id, $(id).value));
+  CHECKS.forEach(id => s.set(id, $(id).checked ? "1" : "0"));
+  return s.toString();
+}
+function shareUrl() { return location.href.split("#")[0] + "#" + stateString(); }
+/* Applies a hash to the inputs. Every value is validated: unknown options are
+   ignored and numbers are clamped to LIMITS. */
+function applyState(hash) {
+  const s = new URLSearchParams(hash.replace(/^#/, ""));
+  if (![...s.keys()].length) return false;
+  const setSelect = id => { const v = s.get(id); if (v !== null && [...$(id).options].some(o => o.value === v)) $(id).value = v; };
+  setSelect("useCase");
+  applyUseCase($("useCase").value);
+  SELECTS.filter(id => id !== "useCase").forEach(setSelect);
+  Object.keys(LIMITS).forEach(id => { const v = s.get(id); if (v !== null) $(id).value = clampValue(id, v); });
+  SLIDERS.forEach(id => { const v = s.get(id); if (v !== null && isFinite(parseFloat(v))) $(id).value = v; });
+  CHECKS.forEach(id => { const v = s.get(id); if (v !== null) $(id).checked = v === "1"; });
+  const t = s.get("topology");
+  setTopology(t === "supervisor" ? "supervisor" : "single");
+  return true;
+}
+let touched = false, hashTimer;
+function syncHash() {
+  if (!touched) return;                               // keep the URL clean until something changes
+  clearTimeout(hashTimer);
+  hashTimer = setTimeout(() => history.replaceState(null, "", "#" + stateString()), 250);
+}
 
 /* ---------------------------------------------------------------------
    UI
@@ -600,15 +958,14 @@ function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 let topology = "single";
 
 function readParams() {
-  const n = id => { const v = parseFloat($(id).value); return isFinite(v) && v >= 0 ? v : 0; };
-  const p = { useCase: $("useCase").value, topology, volume: n("volume"),
+  const n = id => clampValue(id, $(id).value);
+  const sl = id => { const v = parseFloat($(id).value); return isFinite(v) ? v / 100 : 0; };
+  const p = { useCase: $("useCase").value, pattern: $("pattern").value, topology,
     frontierModel: $("frontierModel").value, cheapModel: $("cheapModel").value,
-    routingOn: $("routingOn").checked, routingPct: n("routingPct") / 100,
-    compressOn: $("compressOn").checked, retention: n("retention") / 100,
-    cacheOn: $("cacheOn").checked, cacheDiscount: n("cacheDiscount") / 100, cacheHit: n("cacheHit") / 100 };
-  TECH_FIELDS.forEach(f => p[f] = n(f));
-  p.steps = Math.max(1, Math.round(p.steps));
-  ["vecReads","vecCost","sandboxSecs","sandboxCost","fixedMonthly","perCallCost"].forEach(f => p[f] = n(f));
+    routingPct: sl("routingPct"), retention: sl("retention"), cacheDiscount: sl("cacheDiscount"), cacheHit: sl("cacheHit") };
+  CHECKS.forEach(id => p[id] = $(id).checked);
+  Object.keys(LIMITS).forEach(id => p[id] = n(id));
+  ["errorRate", "evalRate", "automationRate"].forEach(id => p[id] /= 100);
   return p;
 }
 
@@ -627,49 +984,59 @@ function setTopology(t) {
     ? "One agent loops: think, call a tool, read the result, repeat. Simple, but context keeps growing."
     : "A frontier supervisor plans and delegates short sub-tasks to workers with fresh, small contexts. Adds orchestration calls, but routine work can run on the cheap model.";
   $("routingHint").textContent = t === "single"
-    ? "Share of LLM calls sent to the cheap model."
+    ? "Share of LLM calls sent to the cheap model (planner calls in Plan-and-execute stay on the frontier model)."
     : "Share of worker calls sent to the cheap model (the supervisor stays on the frontier model).";
   $("supAdvanced").style.display = t === "supervisor" ? "" : "none";
 }
 
 function render() {
   const p = readParams();
-  const { base, opt } = simulate(p);
+  const sim = simulate(p);
+  const { base, opt } = sim;
   const vol = p.volume;
 
-  ["routing","compress","cache"].forEach(k => $("lv-" + k).classList.toggle("off", !$(k + "On").checked));
+  ["routing","compress","cache","retry","eval"].forEach(k => $("lv-" + k).classList.toggle("off", !$(k + "On").checked));
   $("routingOut").textContent = pct(p.routingPct);
   $("retentionOut").textContent = pct(p.retention);
   $("cacheDiscountOut").textContent = pct(p.cacheDiscount);
   $("cacheHitOut").textContent = pct(p.cacheHit);
+  $("patternHint").textContent = PATTERNS[p.pattern].hint;
   document.querySelectorAll(".cur").forEach(e => e.textContent = "(USD)");
   [["frontierModel", "frontierPrice"], ["cheapModel", "cheapPrice"]].forEach(([m, h]) => {
     const md = PRICING.models[p[m]];
-    $(h).textContent = `${money(md.input, 2)} in / ${money(md.output, 2)} out per 1M tokens`;
+    $(h).textContent = `${money(md.input)} in / ${money(md.output)} out per 1M tokens`;
   });
 
+  const mOpt = monthlyCost(opt, vol), mBase = monthlyCost(base, vol);
+  const fixedNote = opt.fixedMonthly > 0 ? ` · incl. ${money(opt.fixedMonthly)} fixed / month` : "";
   $("cptOpt").textContent = money(opt.total);
-  $("cptBase").textContent = `Baseline ${money(base.total)} per transaction`;
-  $("monthly").textContent = compactMoney(opt.total * vol);
-  $("monthlyBase").textContent = `Baseline ${compactMoney(base.total * vol)}`;
-  $("annual").textContent = compactMoney(opt.total * vol * 12);
-  $("annualBase").textContent = `Baseline ${compactMoney(base.total * vol * 12)}`;
+  $("cptBase").textContent = vol > 0
+    ? `Baseline ${money(base.total)} · ${per1k(opt.total)}`
+    : `No volume yet: per-transaction cost excludes the ${money(opt.fixedMonthly)} fixed monthly cost`;
+  $("monthly").textContent = compactMoney(mOpt);
+  $("monthlyBase").textContent = `Baseline ${compactMoney(mBase)}${fixedNote}`;
+  $("annual").textContent = compactMoney(mOpt * 12);
+  $("annualBase").textContent = `Baseline ${compactMoney(mBase * 12)}`;
 
   const saved = base.total - opt.total;
   const savedPct = base.total > 0 ? saved / base.total : 0;
+  $("stickyCpt").textContent = money(opt.total);
+  $("stickySub").textContent = `Baseline ${money(base.total)} · ${saved >= 0 ? "saves" : "costs"} ${pct(Math.abs(savedPct))}${saved >= 0 ? "" : " more"} · ${compactMoney(mOpt)}/mo`;
   const cls = saved >= 0 ? "good" : "bad";
   $("savings").innerHTML = saved >= 0
-    ? `<span>Levers save</span><span class="big ${cls}">${money(saved)}</span><span>per transaction (<b class="${cls}">${pct(savedPct)}</b>)</span><span>· <b>${compactMoney(saved * vol)}</b> a month · <b>${compactMoney(saved * vol * 12)}</b> a year</span>`
-    : `<span>These settings cost</span><span class="big bad">${money(-saved)}</span><span>more per transaction than the baseline (${pct(-savedPct)}).</span>`;
+    ? `<span>Levers save</span><span class="big ${cls}">${money(saved)}</span><span>per transaction (<b class="${cls}">${pct(savedPct)}</b>)</span><span>· <b>${money(saved * 1000)}</b> per 1k · <b>${compactMoney(saved * vol)}</b> a month · <b>${compactMoney(saved * vol * 12)}</b> a year</span>`
+    : `<span>These settings cost</span><span class="big bad">${money(-saved)}</span><span>more per transaction than the baseline (${pct(-savedPct)}; ${money(-saved * 1000)} per 1k).</span>`;
 
   const rows = r => [
-    ["LLM calls per transaction", num(r.calls)],
+    ["LLM calls per transaction", fmtCalls(r.calls)],
     ["Input tokens", num(r.tokIn)],
     ["Output tokens", num(r.tokOut)],
     ["LLM input", money(r.inUncached + r.inCached)],
     ["LLM output", money(r.out)],
-    ["Infra", money(r.infra)],
-    ["Monthly", compactMoney(r.total * vol)],
+    ["Infra (per txn)", money(r.infra)],
+    ...(r.guard > 0 ? [["Guardrails + evals (per txn)", money(r.guard)]] : []),
+    ["Fixed cost / month", money(r.fixedMonthly)],
+    ["Monthly", compactMoney(monthlyCost(r, vol))],
   ].map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
   $("baseBig").textContent = money(base.total) + " / txn";
   $("optBig").textContent = money(opt.total) + " / txn";
@@ -678,6 +1045,7 @@ function render() {
 
   drawBreakdown(base, opt);
   drawGrowth(base, opt);
+  renderLevers(p, sim);
 
   // latency guardrail
   const ratio = base.latency > 0 ? opt.latency / base.latency : 1;
@@ -685,12 +1053,16 @@ function render() {
   $("latencyBar").style.width = Math.min(100, opt.latency / Math.max(opt.latency, base.latency) * 100) + "%";
   $("latencyBar").style.background = opt.latency > 60 ? "var(--bad)" : opt.latency > 20 ? "var(--warn)" : "var(--good)";
   $("latencyNote").textContent = (p.topology === "supervisor" ? "Assumes workers run one after another; parallel workers would be faster. " : "") +
+    (p.retryOn ? "Includes expected retries. " : "") +
     "Rough model: time to first token plus generation speed per call (sample speeds from PRICING).";
 
+  // accuracy risk + routing cost warning
   const risk = accuracyRisk(p);
   const rc = risk.level === "High" ? "bad" : risk.level === "Medium" ? "warn" : "good";
   const icon = risk.level === "High" ? "⚠" : risk.level === "Medium" ? "!" : "✓";
-  $("risk").innerHTML = `<span class="flag ${rc}">${icon} ${risk.level} risk</span>`;
+  const costFlag = risk.costWarning ? `<span class="flag warn">⚠ Routing increases cost</span> ` : "";
+  const riskFlag = risk.costWarning && risk.level === "Low" ? "" : `<span class="flag ${rc}">${icon} ${risk.level} risk</span>`;
+  $("risk").innerHTML = costFlag + riskFlag;
   $("riskReasons").innerHTML = risk.reasons.map(r => `<li>${esc(r)}</li>`).join("");
 
   // topology check
@@ -698,9 +1070,60 @@ function render() {
   const alt = simulate(p, other);
   const names = { single: "Single-agent loop", supervisor: "Supervisor + Workers" };
   const diff = alt.opt.total - opt.total;
-  $("topoCompare").innerHTML = `With the same levers, <b>${names[other]}</b> would cost <b>${money(alt.opt.total)}</b> per transaction (baseline ${money(alt.base.total)}), ` +
-    (diff > 0 ? `<span class="good">${pct(diff / opt.total)} more</span> than your current choice.` : `<span class="warn">${pct(-diff / opt.total)} less</span> than your current choice.`) +
-    ` <span class="note">It makes ${num(alt.opt.calls)} LLM calls versus ${num(opt.calls)}.</span>`;
+  $("topoCompare").innerHTML = `With the same levers, <b>${names[other]}</b> would cost <b>${money(alt.opt.total)}</b> per transaction (baseline ${money(alt.base.total)}; ${per1k(alt.opt.total)}), ` +
+    (diff > 0 ? `<span class="good">${pct(opt.total ? diff / opt.total : 0)} more</span> than your current choice.` : `<span class="warn">${pct(opt.total ? -diff / opt.total : 0)} less</span> than your current choice.`) +
+    ` <span class="note">It makes ${fmtCalls(alt.opt.calls)} LLM calls versus ${fmtCalls(opt.calls)}.</span>`;
+
+  // advisor
+  $("advice").innerHTML = advise(p, sim).map(a =>
+    `<li><div class="topic">${esc(a.topic)}</div><div class="rec">${esc(a.rec)}</div><div class="why">${esc(a.why)}</div></li>`).join("");
+
+  renderRoi(p, opt);
+  syncHash();
+}
+
+/* Savings of each lever on its own (with its current slider), vs the combined result. */
+function renderLevers(p, sim) {
+  const base = sim.base.total, vol = p.volume;
+  const rows = [
+    ["Model routing", "routing", p.routingOn],
+    ["Context compression", "compress", p.compressOn],
+    ["Prompt caching", "cache", p.cacheOn],
+  ].map(([label, key, on]) => {
+    const r = runScenario(p, { ...NO_LEVERS, [key]: true });
+    return { label, on, saved: base - r.total };
+  });
+  const combined = base - sim.opt.total;
+  const maxAbs = Math.max(...rows.map(r => Math.abs(r.saved)), Math.abs(combined), 1e-12);
+  const tr = (label, saved, cls, status) => {
+    const share = base > 0 ? saved / base : 0;
+    return `<tr class="${cls}"><td>${esc(label)}${status ? ` <span class="hint">${status}</span>` : ""}</td>` +
+      `<td>${money(saved)}</td><td>${money(saved * 1000)}</td><td>${compactMoney(saved * vol)}</td>` +
+      `<td class="${saved < 0 ? "bad" : ""}">${pct(share)}</td>` +
+      `<td class="bar-cell"><div class="hbar${saved < 0 ? " neg" : ""}"><div style="width:${Math.abs(saved) / maxAbs * 100}%"></div></div></td></tr>`;
+  };
+  $("leverTable").innerHTML = `<tr><th>Lever (on its own)</th><th>Per txn</th><th>Per 1k</th><th>Per month</th><th>% of baseline</th><th class="bar-cell"><span class="sr-only">Relative saving</span></th></tr>` +
+    rows.map(r => tr(r.label, r.saved, r.on ? "" : "off", r.on ? "" : "(off: if switched on)")).join("") +
+    tr("All active levers combined", combined, "total", "");
+}
+
+function renderRoi(p, opt) {
+  const vol = p.volume;
+  const agentMonthly = monthlyCost(opt, vol);
+  const humanOnly = p.humanCost * vol;
+  const withAgent = agentMonthly + (1 - p.automationRate) * p.humanCost * vol;
+  const net = humanOnly - withAgent;
+  const payback = net > 0 ? p.buildCost / net : Infinity;
+  const stat = (k, v, s, cls = "") => `<div class="stat"><div class="k">${k}</div><div class="v ${cls}">${v}</div><div class="s">${s}</div></div>`;
+  const perTask = vol > 0 ? withAgent / vol : opt.total + (1 - p.automationRate) * p.humanCost;
+  $("roiGrid").innerHTML =
+    stat("Agent cost / task", money(opt.total), `vs human ${money(p.humanCost)}`) +
+    stat("With agent / task", money(perTask), `incl. ${pct(1 - p.automationRate)} handed to people`) +
+    stat("Net saving / month", compactMoney(net), `${compactMoney(net * 12)} a year`, net >= 0 ? "good" : "bad") +
+    stat("Payback", !isFinite(payback) ? "Never" : payback < 1 ? "< 1 month" : `${payback.toFixed(1)} months`,
+      p.buildCost > 0 ? `on ${compactMoney(p.buildCost)} build cost` : "no build cost entered", isFinite(payback) ? "" : "bad");
+  $("roiNote").textContent = `People-only: ${compactMoney(humanOnly)} a month. With the agent: ${compactMoney(agentMonthly)} of agent cost (every task goes to the agent first) plus ${compactMoney((1 - p.automationRate) * p.humanCost * vol)} for the tasks people still handle.` +
+    (net <= 0 ? " At these numbers the agent doesn't pay for itself." : "");
 }
 
 /* ---------- Charts (inline SVG, no dependencies) ---------- */
@@ -709,6 +1132,7 @@ const SEGMENTS = [
   { key: "inCached", label: "LLM input (cached)", color: "var(--series-2)" },
   { key: "out", label: "LLM output", color: "var(--series-3)" },
   { key: "infra", label: "Infra", color: "var(--series-4)" },
+  { key: "guard", label: "Guardrails + evals", color: "var(--series-5)" },
 ];
 
 function legend(el, items) {
@@ -725,19 +1149,20 @@ function hideTip(tip) { tip.classList.remove("show"); }
 
 function drawBreakdown(base, opt) {
   const svg = $("breakdownChart"), wrap = $("breakdownWrap"), tip = $("tip1");
-  legend($("breakdownLegend"), SEGMENTS);
+  const segsShown = SEGMENTS.filter(sg => sg.key !== "guard" || base.guard > 0 || opt.guard > 0);
+  legend($("breakdownLegend"), segsShown);
   const W = svg.clientWidth || 600, labelW = 84, valW = 90, H = 150;
   const max = Math.max(base.total, opt.total) || 1;
   const barH = 34, gap = 2;
   const scale = (W - labelW - valW) / max;
   const bars = [["Baseline", base, 28], ["Optimised", opt, 88]];
   let s = "";
-  // grid
-  const ticks = W < 520 ? 2 : 4;
+  // grid: with 2-decimal labels, keep at least one cent between ticks so labels stay distinct
+  const ticks = Math.max(1, Math.min(W < 520 ? 2 : 4, Math.floor(fx(max) / 0.01)));
   for (let i = 0; i <= ticks; i++) {
     const x = labelW + (W - labelW - valW) * i / ticks;
     s += `<line x1="${x}" x2="${x}" y1="16" y2="${H - 18}" stroke="var(--grid)"/>`;
-    s += `<text x="${x}" y="${H - 4}" text-anchor="${i === 0 ? "start" : "middle"}">${esc(money(max * i / ticks, max < 0.1 ? 4 : max < 10 ? 3 : 2))}</text>`;
+    s += `<text x="${x}" y="${H - 4}" text-anchor="${i === 0 ? "start" : "middle"}">${esc(money(max * i / ticks))}</text>`;
   }
   bars.forEach(([name, r, y]) => {
     s += `<text class="strong" x="0" y="${y + barH / 2 + 4}">${name}</text>`;
@@ -746,7 +1171,7 @@ function drawBreakdown(base, opt) {
     segs.forEach((sg, i) => {
       const w = Math.max(0, r[sg.key] * scale - (i < segs.length - 1 ? gap : 0));
       const last = i === segs.length - 1;
-      const rad = last ? 4 : 0;
+      const rad = last ? Math.min(4, w) : 0;
       s += last
         ? `<path d="M${x},${y} h${Math.max(0, w - rad)} a${rad},${rad} 0 0 1 ${rad},${rad} v${barH - 2 * rad} a${rad},${rad} 0 0 1 -${rad},${rad} h-${Math.max(0, w - rad)} z" fill="${sg.color}" data-name="${name}" data-seg="${sg.key}"/>`
         : `<rect x="${x}" y="${y}" width="${w}" height="${barH}" fill="${sg.color}" data-name="${name}" data-seg="${sg.key}"/>`;
@@ -765,12 +1190,12 @@ function drawBreakdown(base, opt) {
     const r = name === "Baseline" ? base : opt;
     const rect = wrap.getBoundingClientRect();
     showTip(tip, wrap, `<div class="strong" style="font-weight:600;margin-bottom:2px">${name}</div>` +
-      SEGMENTS.map(sg => `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${sg.color};margin-right:6px"></i>${sg.label}: <b>${esc(money(r[sg.key]))}</b> (${pct(r.total ? r[sg.key] / r.total : 0)})</div>`).join("") +
-      `<div style="margin-top:2px">Total: <b>${esc(money(r.total))}</b></div>`, e.clientX - rect.left, e.clientY - rect.top);
+      segsShown.map(sg => `<div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${sg.color};margin-right:6px"></i>${sg.label}: <b>${esc(money(r[sg.key]))}</b> (${pct(r.total ? r[sg.key] / r.total : 0)})</div>`).join("") +
+      `<div style="margin-top:2px">Total: <b>${esc(money(r.total))}</b> · ${esc(per1k(r.total))}</div>`, e.clientX - rect.left, e.clientY - rect.top);
   };
   svg.onmouseleave = () => hideTip(tip);
-  $("breakdownTable").innerHTML = `<tr><th>Scenario</th>${SEGMENTS.map(s => `<th>${s.label}</th>`).join("")}<th>Total</th></tr>` +
-    [["Baseline", base], ["Optimised", opt]].map(([n, r]) => `<tr><td>${n}</td>${SEGMENTS.map(s => `<td>${esc(money(r[s.key]))}</td>`).join("")}<td>${esc(money(r.total))}</td></tr>`).join("");
+  $("breakdownTable").innerHTML = `<tr><th>Scenario</th>${segsShown.map(s => `<th>${s.label}</th>`).join("")}<th>Total</th><th>Per 1k</th></tr>` +
+    [["Baseline", base], ["Optimised", opt]].map(([n, r]) => `<tr><td>${n}</td>${segsShown.map(s => `<td>${esc(money(r[s.key]))}</td>`).join("")}<td>${esc(money(r.total))}</td><td>${esc(money(r.total * 1000))}</td></tr>`).join("");
 }
 
 function drawGrowth(base, opt) {
@@ -829,23 +1254,58 @@ function drawGrowth(base, opt) {
   $("growthTable").innerHTML = t;
 }
 
+/* ---------- Copy link ---------- */
+async function copyLink() {
+  const url = shareUrl();
+  history.replaceState(null, "", url);
+  touched = true;
+  const status = $("copyStatus");
+  let ok = false;
+  try { await navigator.clipboard.writeText(url); ok = true; } catch {}
+  if (!ok) {                                           // fallback: show the link to copy by hand
+    let box = $("copyFallback");
+    if (!box) {
+      box = document.createElement("input");
+      box.id = "copyFallback"; box.className = "copy-fallback"; box.readOnly = true;
+      box.setAttribute("aria-label", "Shareable link");
+      document.querySelector("header.top").appendChild(box);
+    }
+    box.value = url; box.focus(); box.select();
+    try { ok = document.execCommand("copy"); } catch {}
+  }
+  status.textContent = ok ? "Link copied" : "Copy the link below";
+  setTimeout(() => { status.textContent = ""; }, 3000);
+}
+
 /* ---------- Init ---------- */
 function init() {
   const uc = $("useCase");
   Object.entries(USE_CASES).forEach(([k, v]) => uc.add(new Option(v.label, k)));
   uc.value = "standard";
+  Object.entries(PATTERNS).forEach(([k, v]) => $("pattern").add(new Option(v.label, k)));
+  $("pattern").value = "react";
   ["frontierModel", "cheapModel"].forEach(id => {
     Object.entries(PRICING.models).forEach(([k, m]) => $(id).add(new Option(m.label, k)));
     $(id).value = PRICING.defaults[id];
   });
   Object.entries(INFRA_DEFAULTS).forEach(([k, v]) => $(k).value = v);
+  // limits live in LIMITS; mirror them onto the inputs so the browser shows them too
+  Object.entries(LIMITS).forEach(([id, [min, max]]) => {
+    const el = $(id);
+    el.min = min; el.max = max;
+    el.title = `Allowed range: ${num(min)} to ${num(max)}`;
+    el.addEventListener("change", () => { enforceLimit(el); render(); });
+  });
   applyUseCase("standard");
   setTopology("single");
+  if (applyState(location.hash)) touched = true;
 
   uc.addEventListener("change", () => { applyUseCase(uc.value); render(); });
-  $("resetDefaults").addEventListener("click", () => { applyUseCase(uc.value); render(); });
-  document.querySelectorAll("[data-topo]").forEach(b => b.addEventListener("click", () => { setTopology(b.dataset.topo); render(); }));
-  document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", render));
+  $("resetDefaults").addEventListener("click", () => { touched = true; applyUseCase(uc.value); render(); });
+  document.querySelectorAll("[data-topo]").forEach(b => b.addEventListener("click", () => { touched = true; setTopology(b.dataset.topo); render(); }));
+  document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => { if (el.id !== "copyFallback") { touched = true; render(); } }));
+  $("copyLink").addEventListener("click", copyLink);
+  window.addEventListener("hashchange", () => { if (applyState(location.hash)) render(); });
 
   const root = document.documentElement;
   const saved = (() => { try { return localStorage.getItem("acs-theme"); } catch { return null; } })();
